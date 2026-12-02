@@ -754,6 +754,7 @@ let
         name = true;
         systems = true;
         defaultEcosystemSrc = true;
+        upgrades = true;
         projects = true;
         modules = true;
         configs = true;
@@ -1457,7 +1458,15 @@ let
       && manifest.nearest == { }
       && manifest.children == { }
       && manifest.pkgOverlays == { }
-      && manifest.dependencies == theDependencies
+      && manifest.dependencies == {
+        probe = theDependencies.probe // {
+          upgrade = {
+            updater = "native";
+            args = { };
+            position = null;
+          };
+        };
+      }
       && manifest.root == theRoot
       && manifest.defaultEcosystemSrc == { }
       && manifest.systems == null
@@ -3924,6 +3933,154 @@ let
           dirty = false;
         };
       }).caisson-core.libManifest.dependencies.probe.outPath == ./fixtures/pins-plain-dir;
+
+    # `upgrades` is recorded on each dependency under `upgrade`: the
+    # updater, its arguments (`{ }` where the entry leaves `args` out)
+    # and the position of the entry. A dependency `upgrades` does not
+    # name carries the native default with no position, and a
+    # dependency given as a bare path is kept as it is.
+    lifecycleUpgradesRecordedOnDependencies =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
+        };
+        composed = core.mkLib {
+          dependencies = {
+            caisson = tree;
+            colmena = tree;
+            nixpkgs = tree;
+            bare = ./fixtures/lib-stub;
+          };
+          upgrades = {
+            caisson.updater = "release";
+            colmena = {
+              updater = "tag";
+              args = {
+                pattern = "^v[0-9]+$";
+                upperBound = 2;
+                ratio = 0.5;
+                prerelease = false;
+              };
+            };
+          };
+        };
+        recorded = composed.caisson-core.libManifest.dependencies;
+        here = builtins.unsafeGetAttrPos "upgrades" { upgrades = null; };
+      in
+      recorded.caisson.upgrade.updater == "release"
+      && recorded.caisson.upgrade.args == { }
+      && recorded.caisson.upgrade.position.file == here.file
+      && recorded.caisson.upgrade.position.line < here.line
+      && builtins.attrNames recorded.caisson.upgrade.position == [
+        "file"
+        "line"
+      ]
+      && recorded.colmena.upgrade.updater == "tag"
+      && recorded.colmena.upgrade.args == {
+        pattern = "^v[0-9]+$";
+        upperBound = 2;
+        ratio = 0.5;
+        prerelease = false;
+      }
+      && recorded.colmena.upgrade.position.file == here.file
+      && recorded.colmena.upgrade.position.line > recorded.caisson.upgrade.position.line
+      && recorded.nixpkgs.upgrade == {
+        updater = "native";
+        args = { };
+        position = null;
+      }
+      && recorded.nixpkgs.pin.system == "flake"
+      && recorded.nixpkgs.outPath == ./fixtures/pins-plain-dir
+      && recorded.bare == ./fixtures/lib-stub;
+
+    # The position of an entry in the Nix store is written relative to
+    # the source it lies in, and an entry with no position (built by a
+    # function) takes the position of the `upgrades` attribute.
+    lifecycleUpgradesPositionInSourceAndFallback =
+      let
+        source = builtins.path {
+          path = ./fixtures/upgrades-in-source;
+          name = "source";
+        };
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+        };
+        fromStore = core.mkLib (builtins.import "${source}/default.nix" { dependencies.probe = tree; });
+        computed = core.mkLib {
+          dependencies.probe = tree;
+          upgrades = builtins.listToAttrs [
+            {
+              name = "probe";
+              value.updater = "tag";
+            }
+          ];
+        };
+        computedPosition = computed.caisson-core.libManifest.dependencies.probe.upgrade.position;
+        here = builtins.unsafeGetAttrPos "upgrades" { upgrades = null; };
+      in
+      fromStore.caisson-core.libManifest.dependencies.probe.upgrade.position == {
+        file = "default.nix";
+        line = 9;
+      }
+      && computedPosition.file == here.file
+      && computedPosition.line < here.line;
+
+    # The refusals of `upgrades`, each surfacing as soon as the library
+    # is used: not an attribute set, an entry naming no dependency, an
+    # entry for a bare path, an entry that is not an attribute set,
+    # names no updater, has another field, or names the updater by
+    # anything but a non-empty string without a store path, and
+    # arguments that are not an attribute set of data. `tryEval` cannot
+    # read a message; caisson's nix-unit tests match them.
+    lifecycleUpgradesRefusals =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+        };
+        dependencies = {
+          probe = tree;
+          other = tree;
+          bare = ./fixtures/lib-stub;
+        };
+        refused = upgrades: throws (core.mkLib { inherit dependencies upgrades; }).caisson-core.libManifest;
+        withStorePath = "${./fixtures/lib-stub}";
+        withArgs = args: {
+          probe = {
+            updater = "tag";
+            inherit args;
+          };
+        };
+      in
+      refused [ ]
+      && refused { missing.updater = "tag"; }
+      && refused { bare.updater = "tag"; }
+      && refused { probe = "tag"; }
+      && refused { probe = { }; }
+      && refused { probe.args.pattern = "x"; }
+      && refused {
+        probe = {
+          updater = "tag";
+          arg.pattern = "x";
+        };
+      }
+      && refused { probe.updater = ""; }
+      && refused { probe.updater = 1; }
+      && refused { probe.updater = withStorePath; }
+      && refused (withArgs "pattern")
+      && refused (withArgs {
+        type = "derivation";
+        outPath = "/x";
+      })
+      && refused (withArgs { run = _: "code"; })
+      && refused (withArgs { program = ./fixtures/lib-stub; })
+      && refused (withArgs { program = withStorePath; })
+      && refused (withArgs { list = [ "a" ]; })
+      && refused (withArgs { nested.pattern = "x"; })
+      && refused (withArgs { missing = null; })
+      && !(refused null)
+      && !(refused { })
+      && !(refused (withArgs { }));
 
     # Resolution reads the dependencies: a dependency named exactly as
     # the ecosystem supplies the source when nothing is declared.
