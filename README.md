@@ -126,6 +126,9 @@ core.mkLib {
                           # the tree's default source per ecosystem, by
                           # exact name, selected from `dependencies`; read back
                           # with `ecosystemSrc`
+  upgrades = {                        # the default updater of each dependency,
+    some-pin = { updater = "tag"; args.pattern = "^v"; };
+  };                                  # by name (see Dependencies and the root)
   modules = lib: { };                 # class-keyed local registrations,
                                       # given the bootstrap lib
   configs = lib: { };                 # class-keyed configurations
@@ -441,7 +444,7 @@ The manifest is the self-description of the composition, recorded at
 | --- | --- |
 | `type` | `"lib"` |
 | `name` | the name of the project as declared on `mkLib`; absent when none is declared |
-| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies in the tree of the root, and `pin.dir` is kept otherwise |
+| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies in the tree of the root, and `pin.dir` is kept otherwise. Each dependency that is an attribute set carries `upgrade`, its default updater (see Dependencies and the root) |
 | `root` | the tree being built; null for a composition that is not a top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name of that source in `dependencies`, or `null` when the selection builds the value in another way (`selectedSourceName`) |
@@ -863,6 +866,48 @@ caisson framework has readers for flakes, flake-compat and npins).
   is read only for a dependency with a `pin.dir`, since inside a flake's
   `outputs` the out path of `self` cannot be read while the outputs
   are being computed.
+
+`upgrades` names the default updater of a dependency: the program on
+the workstation that moves it to a newer revision, which a tool such
+as `topside upgrade` runs. It is plain data, an attribute set by
+dependency name whose entries hold an updater name and its arguments:
+
+```nix
+upgrades = {
+  caisson.updater = "release";
+  colmena = { updater = "tag"; args.pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"; };
+};
+```
+
+The manifest records it on each dependency that is an attribute set,
+at `dependencies.<name>.upgrade`:
+
+```nix
+dependencies.colmena.upgrade = {
+  updater = "tag";
+  args = { pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"; };
+  position = { file = "flake.nix"; line = 42; };
+};
+```
+
+- `args` is `{ }` where the entry leaves it out.
+- `position` is the file and line number of the entry in the `mkLib`
+  call, or of the `upgrades` attribute where the entry has no
+  position. A file inside a source in the Nix store is written
+  relative to that source.
+- A dependency that `upgrades` does not name carries
+  `{ updater = "native"; args = { }; position = null; }`: it moves by
+  the pin system's updater (`nix flake update <name>`,
+  `npins update <name>`).
+- The updater name is a string and not a registry key, since the
+  updater is a program on the workstation and not part of the
+  composition. An argument is a string without a store path in it, a
+  number or a boolean. A function, a path, a derivation or a list
+  could carry code for the workstation to run, and `mkLib` refuses it,
+  as it refuses an entry with fields other than `updater` and `args`,
+  an entry that names no dependency in `dependencies` (naming the
+  dependencies there are), and an entry for a dependency given as a
+  bare path or string.
 
 ## Tests
 

@@ -1692,6 +1692,12 @@ let
       # function of `dependencies` returning the source of each ecosystem,
       # `dependencies: { nixpkgs-lib = dependencies.nixpkgs; }`.
       defaultEcosystemSrc ? null,
+      # The default updater of each dependency, the program on the
+      # workstation that moves it to a newer revision, by dependency
+      # name: `{ colmena = { updater = "tag"; args.pattern = "^v"; }; }`.
+      # Plain data: an updater name and its arguments, strings, numbers
+      # and booleans. A dependency it does not name moves natively.
+      upgrades ? null,
       # Consumed projects' contributions, by project name.
       projects ? null,
       # `lib: { <class>.<name> = module; }`, given the bootstrap lib;
@@ -1793,8 +1799,166 @@ let
                     files = builtins.mapAttrs (_: file: if rel == "" then file else rel + "/" + file) pin.files;
                   };
                 };
+            # A dependency that is an attribute set, as every pin reader
+            # returns it, carries its default updater under `upgrade`.
+            # A dependency given as a bare path or string is kept as it is.
+            withUpgrade =
+              name: dependency:
+              if builtins.isAttrs dependency then
+                record dependency // { upgrade = upgrades.${name} or nativeUpgrade; }
+              else
+                dependency;
           in
-          builtins.mapAttrs (_: record) dependencies;
+          builtins.mapAttrs withUpgrade dependencies;
+
+        # The default updater of a dependency `upgrades` does not name:
+        # the pin system's updater, with no arguments and no declaration.
+        nativeUpgrade = {
+          updater = "native";
+          args = { };
+          position = null;
+        };
+
+        # `upgrades` as the record keeps it, by dependency name: the
+        # updater, its arguments (`{ }` where the entry leaves `args`
+        # out), and the position of the entry in the mkLib call, or of
+        # the `upgrades` attribute where the entry has none. The
+        # updater is a program on the workstation and nothing in the
+        # composition, so its name is a string and its arguments are
+        # data: strings without a store path in them, numbers and
+        # booleans. A function, a path, a derivation or a list could
+        # carry code, or name a program to run, and is refused.
+        rawUpgrades = resolvedArgs.upgrades or null;
+        upgrades =
+          let
+            given' = if rawUpgrades == null then { } else rawUpgrades;
+            names = builtins.attrNames given';
+            known = builtins.attrNames dependencies;
+            unknown = builtins.filter (name: !(dependencies ? ${name})) names;
+            bare = builtins.filter (name: dependencies ? ${name} && !(builtins.isAttrs dependencies.${name})) names;
+            quoted = list: builtins.concatStringsSep ", " (builtins.map (name: "`${name}`") list);
+            # A file inside a source in the Nix store, relative to that
+            # source (`flake.nix`); any other file as it is.
+            inSource =
+              file:
+              let
+                string = builtins.toString file;
+                prefix = builtins.storeDir + "/";
+                length = builtins.stringLength prefix;
+                inside = builtins.match "[^/]*/(.*)" (
+                  builtins.substring length (builtins.stringLength string) string
+                );
+              in
+              if builtins.substring 0 length string == prefix && inside != null then
+                builtins.head inside
+              else
+                string;
+            positionOf =
+              position:
+              if position == null then
+                null
+              else
+                {
+                  file = inSource position.file;
+                  inherit (position) line;
+                };
+            attributePosition = builtins.unsafeGetAttrPos "upgrades" resolvedArgs;
+            isData =
+              value:
+              builtins.isInt value
+              || builtins.isFloat value
+              || builtins.isBool value
+              || (builtins.isString value && !(builtins.hasContext value));
+            describe =
+              value:
+              if builtins.isString value && builtins.hasContext value then
+                "string with a store path in it"
+              else if builtins.isString value then
+                "empty string"
+              else if builtins.isFunction value then
+                "function"
+              else if builtins.isAttrs value && value.type or null == "derivation" then
+                "derivation"
+              else
+                builtins.typeOf value;
+            entryOf =
+              name: entry:
+              let
+                what = "upgrades.${name}";
+                extra = builtins.filter (key: key != "updater" && key != "args") (builtins.attrNames entry);
+                args = entry.args or { };
+                refused = builtins.filter (key: !(isData args.${key})) (builtins.attrNames args);
+                entryPosition = builtins.unsafeGetAttrPos name given';
+              in
+              if !(builtins.isAttrs entry) then
+                builtins.throw ''
+                  mkLib: `${what}` is a ${builtins.typeOf entry}. An entry of `upgrades` names a
+                  default updater and its arguments: `{ updater = "tag"; args.pattern = "^v"; }`.
+                ''
+              else if extra != [ ] then
+                builtins.throw ''
+                  mkLib: `${what}` has ${quoted extra}. An entry of `upgrades` holds `updater` and
+                  `args` and nothing else.
+                ''
+              else if !(entry ? updater) then
+                builtins.throw ''
+                  mkLib: `${what}` names no `updater`. An entry of `upgrades` names a default
+                  updater and its arguments: `{ updater = "tag"; args.pattern = "^v"; }`.
+                ''
+              else if
+                !(builtins.isString entry.updater) || builtins.hasContext entry.updater || entry.updater == ""
+              then
+                builtins.throw ''
+                  mkLib: `${what}.updater` is a ${describe entry.updater}. The updater is named by a
+                  non-empty string, the name it is installed under on the workstation.
+                ''
+              else if !(builtins.isAttrs args) || args.type or null == "derivation" then
+                builtins.throw ''
+                  mkLib: `${what}.args` is a ${describe args}. `args` is an attribute set of
+                  the updater's arguments.
+                ''
+              else if refused != [ ] then
+                builtins.throw ''
+                  mkLib: `${what}.args` holds ${
+                    builtins.concatStringsSep ", " (
+                      builtins.map (key: "`${key}` (a ${describe args.${key}})") refused
+                    )
+                  }. An updater argument is data: a string without a store path in it,
+                  a number or a boolean. A function, a path, a derivation or a list
+                  could carry code for the workstation to run, and the composition
+                  supplies none.
+                ''
+              else
+                {
+                  inherit (entry) updater;
+                  inherit args;
+                  position = positionOf (if entryPosition != null then entryPosition else attributePosition);
+                };
+          in
+          if !(builtins.isAttrs given') then
+            builtins.throw ''
+              mkLib expects `upgrades` to be an attribute set of default updaters keyed by
+              dependency name, `{ colmena = { updater = "tag"; args.pattern = "^v"; }; }`,
+              but got a ${builtins.typeOf given'}.
+            ''
+          else if unknown != [ ] then
+            builtins.throw ''
+              mkLib: `upgrades` names ${quoted unknown}, which ${
+                if builtins.length unknown == 1 then "is not a dependency" else "are not dependencies"
+              } of this composition. ${
+                if known == [ ] then
+                  "No dependencies are passed to mkLib."
+                else
+                  "The dependencies passed to mkLib are ${quoted known}."
+              }
+            ''
+          else if bare != [ ] then
+            builtins.throw ''
+              mkLib: `upgrades` names ${quoted bare}, given in `dependencies` as a bare
+              path or string rather than a pinned tree, which carries no pin to move.
+            ''
+          else
+            builtins.mapAttrs entryOf given';
 
         # An optional argument left out, or passed as null, takes its
         # default.
@@ -2701,6 +2865,7 @@ let
       # the argument is malformed.
       builtins.foldl' (acc: check: builtins.seq check acc) finalLib [
         dependencies
+        (rawUpgrades == null || builtins.deepSeq upgrades true)
         (rawRoot == null || (builtins.isAttrs rawRoot && rawRoot ? outPath) || root)
         (builtins.isFunction rawModules || modules)
         (builtins.isFunction rawConfigs || configs)
