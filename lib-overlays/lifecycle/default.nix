@@ -1872,15 +1872,21 @@ let
             describe =
               value:
               if builtins.isString value && builtins.hasContext value then
-                "string with a store path in it"
+                "a string with a store path in it"
               else if builtins.isString value then
-                "empty string"
+                "an empty string"
               else if builtins.isFunction value then
-                "function"
+                "a function"
               else if builtins.isAttrs value && value.type or null == "derivation" then
-                "derivation"
+                "a derivation"
+              else if builtins.isAttrs value then
+                "an attribute set"
+              else if builtins.isInt value then
+                "an integer"
+              else if value == null then
+                "null"
               else
-                builtins.typeOf value;
+                "a ${builtins.typeOf value}";
             entryOf =
               name: entry:
               let
@@ -1892,7 +1898,7 @@ let
               in
               if !(builtins.isAttrs entry) then
                 builtins.throw ''
-                  mkLib: `${what}` is a ${builtins.typeOf entry}. An entry of `upgrades` names a
+                  mkLib: `${what}` is ${describe entry}. An entry of `upgrades` names a
                   default updater and its arguments: `{ updater = "tag"; args.pattern = "^v"; }`.
                 ''
               else if extra != [ ] then
@@ -1909,19 +1915,19 @@ let
                 !(builtins.isString entry.updater) || builtins.hasContext entry.updater || entry.updater == ""
               then
                 builtins.throw ''
-                  mkLib: `${what}.updater` is a ${describe entry.updater}. The updater is named by a
+                  mkLib: `${what}.updater` is ${describe entry.updater}. The updater is named by a
                   non-empty string, the name it is installed under on the workstation.
                 ''
               else if !(builtins.isAttrs args) || args.type or null == "derivation" then
                 builtins.throw ''
-                  mkLib: `${what}.args` is a ${describe args}. `args` is an attribute set of
+                  mkLib: `${what}.args` is ${describe args}. `args` is an attribute set of
                   the updater's arguments.
                 ''
               else if refused != [ ] then
                 builtins.throw ''
                   mkLib: `${what}.args` holds ${
                     builtins.concatStringsSep ", " (
-                      builtins.map (key: "`${key}` (a ${describe args.${key}})") refused
+                      builtins.map (key: "`${key}` (${describe args.${key}})") refused
                     )
                   }. An updater argument is data: a string without a store path in it,
                   a number or a boolean. A function, a path, a derivation or a list
