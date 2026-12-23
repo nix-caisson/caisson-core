@@ -216,11 +216,26 @@ A `libOverlays` registration makes its entries with
 the registry of the manifest, as
 `lib.caisson-core.libManifest.libOverlays.<name>`.
 
-- The default selection is every registered overlay that is not a
-  published entry.
-- `libOverlayImports` replaces the default selection.
+Two registry names carry meaning, for the composition and for every
+project it lists in `projects` alike:
+
+- The entry named `core` (`core`, `<project>/core`) composes whatever
+  the selection, after caisson-core's entries.
+- The entry named `default` (`default`, `<project>/default`) is the
+  default selection.
+
+Any other entry composes when a selection names it or a composed
+entry imports it.
+
+- `libOverlayImports` replaces the default selection. The entries
+  named `core` compose whatever it returns.
 - `extraLibOverlayImports`, of the same form, adds to the selection,
   whichever it is.
+
+The manifest records the selection in `libOverlayImports`: `act`
+(`default`, `appended` or `reset`), the entries named `core` and
+`default`, each as `{ key; level; file; }`, and `selected`, the keys
+the selection named before their imports.
 
 ### Overlay registries
 
@@ -466,9 +481,10 @@ same as for lib overlays. Nothing in caisson-core applies the
 registry: `pkgOverlaysFor selection` turns a list of entries into the
 list of overlays a package set applies.
 
-By convention the entries named `default` (`default`,
-`<project>/default`) are the default selection, as for modules. The
-layer that builds package sets applies that default.
+The entries named `core` (`core`, `<project>/core`) compose in every
+package set, and the entries named `default` (`default`,
+`<project>/default`) are the default selection, as for lib overlays
+and modules. The layer that builds package sets applies both.
 
 ### The manifest
 
@@ -489,6 +505,7 @@ The manifest is the self-description of the composition, recorded at
 | `configs` | the `configs` registration |
 | `pkgSets` | the package configs the `pkgSets` function declared, each finalized |
 | `entries` | the selection in composition order |
+| `libOverlayImports` | how the composition selected its lib overlays (see Selecting lib overlays); absent from the core lib's manifest |
 | `history` | the events recorded on the way to the lib |
 
 The lib `mkLib` returns is the full lib of a root declaration, so

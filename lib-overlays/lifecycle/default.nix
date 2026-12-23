@@ -1713,9 +1713,9 @@ let
       # `lib: [ <entry> ]`: which registered overlays apply to this
       # composition, given the core lib, whose manifest holds the
       # registry as `lib.caisson-core.libManifest.libOverlays.<name>`.
-      # It replaces the
-      # default selection, every registered overlay that is not an
-      # entry of caisson-core.
+      # It replaces the default selection, the entries named `default`
+      # (`default`, `<project>/default`). The entries of caisson-core
+      # and the entries named `core` compose whatever it returns.
       libOverlayImports ? null,
       # `lib: [ <entry> ]`: registered overlays added to that
       # selection, whichever it is.
@@ -1981,7 +1981,7 @@ let
         rawPkgOverlays = given "pkgOverlays" (_lib: { });
         rawPkgSets = given "pkgSets" (_lib: { });
         rawLibOverlayImports = given "libOverlayImports" (
-          lib: builtins.attrValues (builtins.removeAttrs lib.caisson-core.libManifest.libOverlays coreNames)
+          lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
         rawExtraLibOverlayImports = given "extraLibOverlayImports" (_lib: [ ]);
         rawEcosystems = given "defaultEcosystemSrc" (_sources: { });
@@ -2326,11 +2326,64 @@ let
         ) coreOverlays;
 
         # The selection: caisson-core's entries are always composed and
-        # first; the rest is what `libOverlayImports` selects, given the
-        # core lib. By default it selects the registry's project and
-        # local entries. `compose` deduplicates by key, so an entry
-        # imported twice, or a forced entry named again, composes once.
+        # first, then the entries named `core`, then what
+        # `libOverlayImports` selects, given the core lib. Two registry
+        # names carry meaning, for this composition and for every
+        # project it lists alike: the entry named `core` (`core`,
+        # `<project>/core`) is composed whatever the selection, and the
+        # entry named `default` (`default`, `<project>/default`) is the
+        # default selection. Every other entry is composed when a
+        # selection names it, or when a composed entry imports it.
+        # The entries of the listed projects come before the entry the
+        # composition registers, which therefore layers over them.
+        # `compose` deduplicates by key, so an entry imported twice, or
+        # a forced entry named again, composes once.
         coreNames = builtins.attrNames coreOverlays;
+        meaningfulNames =
+          name:
+          builtins.filter (registered: registeredLibOverlays ? ${registered}) (
+            builtins.map (project: "${project}/${name}") (builtins.attrNames projects) ++ [ name ]
+          );
+        projectCoreNames = meaningfulNames "core";
+        defaultNames = meaningfulNames "default";
+
+        # How this composition selected its lib overlays, as its
+        # manifest records it in `libOverlayImports`, in the shape a
+        # configuration records its module selection in:
+        #
+        # - `act`: `default` when the composition took the default
+        #   selection, `appended` when it gave `extraLibOverlayImports`
+        #   alone, and `reset` when it gave `libOverlayImports`, which
+        #   replaces the default;
+        # - `core`: the entries named `core`, composed whatever the act;
+        # - `default`: the entries named `default`, whatever the act;
+        # - `selected`: the keys of the entries the selection and its
+        #   addition name, before their imports.
+        #
+        # Each entry of `core` and `default` is `{ key; level; file; }`:
+        # its registry key, the level that added it, null for a
+        # registry entry as in a module selection's default, and the
+        # file it was built from, null where it was built from a value.
+        libOverlaySelectionRecord =
+          let
+            entryOf = name: {
+              key = name;
+              level = null;
+              file = registeredLibOverlays.${name}.origin or null;
+            };
+          in
+          {
+            act =
+              if (resolvedArgs.libOverlayImports or null) != null then
+                "reset"
+              else if (resolvedArgs.extraLibOverlayImports or null) != null then
+                "appended"
+              else
+                "default";
+            core = builtins.map entryOf projectCoreNames;
+            default = builtins.map entryOf defaultNames;
+            selected = builtins.map (entry: entry.key or null) (libOverlayImports ++ extraLibOverlayImports);
+          };
         libOverlayImports =
           if builtins.isFunction rawLibOverlayImports then
             rawLibOverlayImports coreLib
@@ -2354,7 +2407,7 @@ let
               got a ${builtins.typeOf rawExtraLibOverlayImports}.
             '';
         importedLibOverlays =
-          builtins.map (name: registeredLibOverlays.${name}) coreNames
+          builtins.map (name: registeredLibOverlays.${name}) (coreNames ++ projectCoreNames)
           ++ (
             if builtins.isList libOverlayImports then
               libOverlayImports
@@ -2475,11 +2528,13 @@ let
           childless = true;
           inherit entries;
           history = bootstrapHistory;
+          libOverlayImports = libOverlaySelectionRecord;
         };
 
         registeredManifest = stageManifest // {
           childless = true;
           inherit configs entries;
+          libOverlayImports = libOverlaySelectionRecord;
           history = registeredHistory;
           modules = registeredModules;
           moduleProjects = registeredModuleProjects;
