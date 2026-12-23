@@ -22,6 +22,16 @@
 #                              `caisson-core.mkPkgOverlay` of the
 #                              library, applied to the directory of the
 #                              entry.
+#   defaultDirs ./.            gives, for a root, the mkLib arguments
+#                              `modules`, `configs`, `libOverlays` and
+#                              `pkgOverlays`, each the reader above
+#                              applied to the directory of that name
+#                              under the root (`modules`, `configs`,
+#                              `lib-overlays`, `pkg-overlays`).
+#
+# A directory that does not exist registers nothing: each reader gives
+# the empty set for it, so `defaultDirs` gives every argument whatever
+# the root holds, and a mkLib call inherits the ones it uses.
 #
 # A reader belongs to the library it is read from and uses the
 # constructors of that library. The registry functions
@@ -39,19 +49,23 @@
 let
 
   # The subdirectories of `dir`, name -> path; any other entry throws.
+  # A `dir` that does not exist has none.
   subdirectoriesOf =
     what: dir:
-    builtins.mapAttrs (
-      name: type:
-      if type == "directory" || type == "symlink" then
-        dir + "/${name}"
-      else
-        builtins.throw ''
-          caisson-core: ${what} reads `${builtins.toString dir}`, where every entry is a
-          directory, but `${name}` is a file. Move it out of the directory being
-          read, or register by hand.
-        ''
-    ) (builtins.readDir dir);
+    if !builtins.pathExists dir then
+      { }
+    else
+      builtins.mapAttrs (
+        name: type:
+        if type == "directory" || type == "symlink" then
+          dir + "/${name}"
+        else
+          builtins.throw ''
+            caisson-core: ${what} reads `${builtins.toString dir}`, where every entry is a
+            directory, but `${name}` is a file. Move it out of the directory being
+            read, or register by hand.
+          ''
+      ) (builtins.readDir dir);
 
   # The entries of `dir`, name -> path: every subdirectory holding a
   # default.nix; a subdirectory without a default.nix throws.
@@ -86,6 +100,16 @@ let
     lib: dir:
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
+  # The mkLib arguments that the layout ties to a directory under
+  # `root`. Each takes its reader from the library mkLib hands it, as a
+  # call site written by hand does.
+  defaultDirs = root: {
+    modules = lib: lib.caisson-core.mkModules (root + "/modules");
+    configs = lib: lib.caisson-core.mkModules (root + "/configs");
+    libOverlays = lib: lib.caisson-core.mkLibOverlays (root + "/lib-overlays");
+    pkgOverlays = lib: lib.caisson-core.mkPkgOverlays (root + "/pkg-overlays");
+  };
+
 in
 {
   # Each reader is bound to the lib it is read from: the entry
@@ -95,6 +119,7 @@ in
       mkModules = mkModules final;
       mkLibOverlays = mkLibOverlays final;
       mkPkgOverlays = mkPkgOverlays final;
+      inherit defaultDirs;
     };
   };
 }
