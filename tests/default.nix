@@ -1130,6 +1130,7 @@ let
       && builtins.isFunction composed.caisson-core.mkLibOverlays
       && builtins.isFunction composed.caisson-core.mkPkgOverlay
       && builtins.isFunction composed.caisson-core.mkPkgOverlays
+      && builtins.isFunction composed.caisson-core.defaultDirs
       && builtins.isFunction composed.caisson-core.pkgOverlaysFor
       && composed.caisson-core.libManifest.modules == { };
 
@@ -1279,6 +1280,130 @@ let
     readersMkPkgOverlaysRefusesAStrayFile = throws (
       core.mkPkgOverlays ./fixtures/lib-overlays-dir-stray
     );
+
+    # A directory that does not exist registers nothing.
+    readersMissingDirectoryRegistersNothing =
+      core.mkModules ./fixtures/absent == { }
+      && core.mkLibOverlays ./fixtures/absent == { }
+      && core.mkPkgOverlays ./fixtures/absent == { };
+
+    # `defaultDirs root` gives each mkLib argument that the layout ties
+    # to a directory, and each gives the registrations the call site
+    # written by hand gives: the same names, keys and files.
+    readersDefaultDirsGivesTheHandForms =
+      let
+        dirs = core.defaultDirs ./fixtures/default-dirs;
+        byDirs = core.mkLib {
+          dependencies = { };
+          inherit (dirs)
+            modules
+            configs
+            libOverlays
+            pkgOverlays
+            ;
+        };
+        byHand = core.mkLib {
+          dependencies = { };
+          modules = lib: lib.caisson-core.mkModules ./fixtures/default-dirs/modules;
+          configs = lib: lib.caisson-core.mkModules ./fixtures/default-dirs/configs;
+          libOverlays = lib: lib.caisson-core.mkLibOverlays ./fixtures/default-dirs/lib-overlays;
+          pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./fixtures/default-dirs/pkg-overlays;
+        };
+        modulesOf = builtins.mapAttrs (
+          _class:
+          builtins.mapAttrs (
+            _name: module: {
+              inherit (module) key;
+              inherit ((builtins.head module.imports).config) origin;
+            }
+          )
+        );
+        overlaysOf = builtins.mapAttrs (
+          _name: entry: {
+            key = entry.key or null;
+            origin = entry.origin or null;
+          }
+        );
+        registries =
+          composed:
+          let
+            manifest = composed.caisson-core.libManifest;
+          in
+          {
+            modules = modulesOf manifest.modules;
+            configs = modulesOf manifest.configs;
+            libOverlays = overlaysOf manifest.libOverlays;
+            pkgOverlays = overlaysOf manifest.pkgOverlays;
+          };
+        registered = registries byDirs;
+      in
+      builtins.attrNames dirs == [
+        "configs"
+        "libOverlays"
+        "modules"
+        "pkgOverlays"
+      ]
+      && registered == registries byHand
+      && registered.modules.generic.core.origin == "default-dirs-module"
+      && registered.configs.flake.default.origin == "default-dirs-config"
+      && registered.libOverlays.default.origin == toString ./fixtures/default-dirs/lib-overlays/default
+      && registered.pkgOverlays.default.origin == toString ./fixtures/default-dirs/pkg-overlays/default
+      && byDirs.fromDefaultDirs
+      &&
+        (applyPkgOverlays (
+          core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]
+        )).fromDefaultDirs == "pkg";
+
+    # Every argument is there whatever the root holds; one whose
+    # directory does not exist registers nothing.
+    readersDefaultDirsWithMissingDirectories =
+      let
+        dirs = core.defaultDirs ./fixtures/default-dirs-modules-only;
+        manifest =
+          (core.mkLib {
+            dependencies = { };
+            inherit (dirs)
+              modules
+              configs
+              libOverlays
+              pkgOverlays
+              ;
+          }).caisson-core.libManifest;
+      in
+      builtins.attrNames manifest.modules == [ "generic" ]
+      && manifest.configs == { }
+      && builtins.attrNames manifest.libOverlays == coreNames
+      && manifest.pkgOverlays == { };
+
+    # A mkLib call that registers more than the directories hold binds
+    # the result in a `let` and appends to the argument it extends.
+    readersDefaultDirsAppendThroughALet =
+      let
+        dirs = core.defaultDirs ./fixtures/default-dirs;
+        composed = core.mkLib {
+          dependencies = { };
+          modules =
+            lib:
+            dirs.modules lib
+            // {
+              structural.extra = lib.caisson-core.mkModule "structural" ./fixtures/modules-dir/generic/core;
+            };
+          libOverlays =
+            lib:
+            dirs.libOverlays lib
+            // {
+              extra = lib.caisson-core.mkLibOverlay ./fixtures/lib-overlays-dir/extra;
+            };
+        };
+        manifest = composed.caisson-core.libManifest;
+      in
+      builtins.attrNames manifest.modules == [
+        "generic"
+        "structural"
+      ]
+      && (builtins.head manifest.modules.structural.extra.imports).config.origin == "generic-core"
+      && composed.fromDefaultDirs
+      && composed.fromExtra;
 
     # A consumed project's entries join under `<project>/<name>`, their
     # imports of siblings rekeyed with them, and each records the project.

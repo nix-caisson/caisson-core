@@ -284,7 +284,42 @@ handed:
   error, so a stray file cannot silently vanish from a registry.
 - `mkLibOverlays` applies `mkLibOverlay` to each entry, and
   `mkPkgOverlays` applies `mkPkgOverlay`.
+- A directory that does not exist registers nothing: each reader
+  gives the empty set for it. In a flake, a directory git does not
+  track is not in the source of the flake, so it registers nothing
+  too.
 - A tree with another layout writes the registrations by hand.
+
+`defaultDirs root` gives the four registrations of the table, for the
+directories under `root`, as an attribute set with the names
+`modules`, `configs`, `libOverlays` and `pkgOverlays`. Each value is
+the function of the table, so a `mkLib` call inherits the ones it
+uses:
+
+```nix
+core.mkLib {
+  dependencies = { };
+  inherit (core.defaultDirs ./.) modules configs libOverlays;
+}
+```
+
+`defaultDirs` takes no library, so it is called before one exists,
+from the library of caisson-core itself (`core` above). Each function
+it returns still takes its reader from the library `mkLib` hands it.
+Every name is present whatever `root` holds. A call that registers
+more than the directories hold binds the result and appends:
+
+```nix
+let
+  dirs = core.defaultDirs ./.;
+in
+core.mkLib {
+  dependencies = { };
+  libOverlays = lib: dirs.libOverlays lib // {
+    extra = lib.caisson-core.mkLibOverlay ./extra;
+  };
+}
+```
 
 ### Module classes
 
@@ -324,7 +359,7 @@ Under `caisson-core`:
 | --- | --- |
 | Composition | `mkLib`, `compose`, `resolve`, `importApply` |
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (class-parameterized) |
-| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays` |
+| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest` |
