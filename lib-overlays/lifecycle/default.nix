@@ -1702,7 +1702,9 @@ let
       # Plain data: an updater name and its arguments, strings, numbers
       # and booleans. A dependency it does not name moves natively.
       upgrades ? null,
-      # Consumed projects' contributions, by project name.
+      # The projects whose registries merge into this one: a function
+      # of `dependencies` returning each project by its name,
+      # `dependencies: { inherit (dependencies) my-dep; }`.
       projects ? null,
       # `lib: { <class>.<name> = module; }`, given the bootstrap lib;
       # usually `lib: lib.caisson-core.mkModules ./modules`.
@@ -1989,7 +1991,7 @@ let
         );
         rawExtraLibOverlayImports = given "extraLibOverlayImports" (_lib: [ ]);
         rawEcosystems = given "defaultEcosystemSrc" (_sources: { });
-        rawProjects = given "projects" { };
+        rawProjects = given "projects" (_dependencies: { });
         rawSystems = resolvedArgs.systems or null;
         rawName = resolvedArgs.name or null;
 
@@ -2027,24 +2029,40 @@ let
             '';
 
         # Consumed projects: whole upstream contributions, registered
-        # as units.  What a project contributes is its `libOverlays`,
-        # its `pkgOverlays` and its class-keyed `modules` dictionaries,
-        # which `contributionOf` below finds in the project; the shape
-        # is assumed rather than checked (producers validate their
-        # exports).  The
-        # project's overlays join the registered dictionary and its
-        # modules join the registry under `<project>/<name>`, so the
-        # existing selections keep per-item choice: libOverlayImports
-        # decides which overlays apply here, and the class registry's
-        # selection at each use site decides which modules load.
+        # as units, selected from the dependencies by the function
+        # `projects`. A project is the value that function returns for
+        # it: a dependency a flake pin reader returns is the flake
+        # itself, outputs included, and the function imports a source
+        # tree a pin tool fetched (`import dependencies.my-dep`), whose
+        # default.nix returns the project's caisson top. What a
+        # project contributes is its `libOverlays`, its `pkgOverlays`
+        # and its class-keyed `modules` dictionaries, which
+        # `contributionOf` below finds in the project; the shape is
+        # assumed rather than checked (producers validate their
+        # exports). The project's overlays join the registered
+        # dictionary and its modules join the registry under
+        # `<project>/<name>`, so the existing selections keep per-item
+        # choice: libOverlayImports decides which overlays apply here,
+        # and the class registry's selection at each use site decides
+        # which modules load.
         projects =
-          if builtins.isAttrs rawProjects then
-            rawProjects
+          if builtins.isFunction rawProjects then
+            let
+              selected = rawProjects dependencies;
+            in
+            if builtins.isAttrs selected then
+              selected
+            else
+              builtins.throw ''
+                mkLib expects `projects` to return an attribute set of the consumed
+                projects keyed by project name, but it returned a ${builtins.typeOf selected}.
+              ''
           else
             builtins.throw ''
-              mkLib expects `projects` to be an attribute set of consumed
-              project contributions keyed by project name (e.g.
-              `{ my-dep = inputs.my-dep; }`), but got a ${builtins.typeOf rawProjects}.
+              mkLib expects `projects` to be a function of `dependencies` returning
+              the consumed projects keyed by project name,
+              `dependencies: { inherit (dependencies) my-dep; }`, but got a
+              ${builtins.typeOf rawProjects}.
             '';
 
         prefixNames =
@@ -2941,7 +2959,7 @@ let
         (builtins.isFunction rawPkgOverlays || localPkgOverlays)
         (builtins.isFunction rawPkgSets || pkgSets)
         (builtins.isFunction rawEcosystems || defaultEcosystemSrc)
-        (builtins.isAttrs rawProjects || projects)
+        (builtins.isFunction rawProjects || projects)
         (rawSystems == null || builtins.isList rawSystems || systems)
         (rawName == null || builtins.isString rawName || name)
       ]

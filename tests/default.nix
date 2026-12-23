@@ -33,6 +33,28 @@ let
     );
   mkLibAll = args: core.mkLib ({ libOverlayImports = everyRegisteredLibOverlay; } // args);
 
+  # A project as each kind of pin reader hands it over, with the `pin`
+  # a reader adds. Both export the lib overlay `default` and the module
+  # `service` through a manifest.
+  #
+  # `projectFlake` is a flake input: its outputs, with the manifest in
+  # `lib`. `projectTree` is a source tree a pin tool fetched, whose
+  # default.nix returns a caisson top carrying the same manifest under
+  # `caisson.manifest`.
+  projectTree = {
+    outPath = ./fixtures/project-tree;
+    pin.system = "npins";
+  };
+  projectFlake = {
+    outPath = ./fixtures/project-tree;
+    lib.caisson-core = {
+      libManifest = null;
+      pkgsManifest = null;
+      evalManifest = (import ./fixtures/project-tree).caisson.manifest;
+    };
+    pin.system = "flake";
+  };
+
   # A stub integration's constructor, over the lib it is called
   # through: its evaluator applies `module` to the lib the evaluation
   # runs on, and it finalizes the configurations the module returns
@@ -137,7 +159,7 @@ let
   };
   pkgOverlayConsumer = core.mkLib {
     dependencies = { };
-    projects.producer.pkgOverlays = pkgOverlayProducer.caisson-core.libManifest.pkgOverlays;
+    projects = _dependencies: { producer.pkgOverlays = pkgOverlayProducer.caisson-core.libManifest.pkgOverlays; };
     pkgOverlays = lib: {
       local = lib.caisson-core.mkPkgOverlay (
         { closure-lib, ... }:
@@ -232,7 +254,7 @@ let
         producer: extra:
         kind.mkLib {
           dependencies = { };
-          projects.producer.${kind.argument} = localOf producer;
+          projects = _dependencies: { producer.${kind.argument} = localOf producer; };
           ${kind.argument} = lib: extra (kind.mk lib);
         };
 
@@ -946,8 +968,10 @@ let
         here = mkLibAll {
           dependencies.other-lib-stub = ./fixtures/other-lib-stub;
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.other-lib-stub; };
-          projects.other.libOverlays = {
-            inherit (otherTree.caisson-core.libManifest.libOverlays) exported;
+          projects = _dependencies: {
+            other.libOverlays = {
+              inherit (otherTree.caisson-core.libManifest.libOverlays) exported;
+            };
           };
         };
       in
@@ -968,7 +992,7 @@ let
           }).caisson-core.libManifest.libOverlays;
         composed = core.mkLib {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             a = {
               libOverlays = {
                 inherit (project "fromA") default;
@@ -1018,8 +1042,10 @@ let
           dependencies.probe = "shadowed";
           dependencies.consumer-probe = "consumer";
           defaultEcosystemSrc = dependencies: { probe = dependencies.consumer-probe; };
-          projects.dep.libOverlays = {
-            inherit (project.caisson-core.libManifest.libOverlays) reader;
+          projects = _dependencies: {
+            dep.libOverlays = {
+              inherit (project.caisson-core.libManifest.libOverlays) reader;
+            };
           };
         };
       in
@@ -3584,10 +3610,12 @@ let
           core.mkLib (
             {
               dependencies = { };
-              projects.dep.libOverlays = {
-                core = marking "depCore";
-                default = marking "depDefault";
-                extra = marking "depExtra";
+              projects = _dependencies: {
+                dep.libOverlays = {
+                  core = marking "depCore";
+                  default = marking "depDefault";
+                  extra = marking "depExtra";
+                };
               };
               libOverlays = _lib: {
                 core = marking "localCore";
@@ -3640,10 +3668,12 @@ let
       let
         composed = core.mkLib {
           dependencies = { };
-          projects.dep.libOverlays = {
-            default = {
-              imports = [ ];
-              overlay = _final: _prev: { };
+          projects = _dependencies: {
+            dep.libOverlays = {
+              default = {
+                imports = [ ];
+                overlay = _final: _prev: { };
+              };
             };
           };
           libOverlays = lib: {
@@ -3898,7 +3928,7 @@ let
         };
         composed = mkLibAll {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             inherit dep;
           };
         };
@@ -3948,7 +3978,7 @@ let
         };
         composed = core.mkLib {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             inherit dep;
           };
         };
@@ -3974,7 +4004,7 @@ let
         };
         composed = core.mkLib {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             inherit dep;
           };
         };
@@ -3993,7 +4023,7 @@ let
         };
         composed = core.mkLib {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             inherit dep;
           };
           libOverlays = lib: {
@@ -4024,7 +4054,7 @@ let
         };
         composed = core.mkLib {
           dependencies = { };
-          projects = {
+          projects = _dependencies: {
             inherit dep;
           };
           modules = composedLib: {
@@ -4053,7 +4083,7 @@ let
         registry =
           (core.mkLib {
             dependencies = { };
-            projects = {
+            projects = _dependencies: {
               inherit dep;
             };
             libOverlays = lib: {
@@ -4085,7 +4115,7 @@ let
         manifest =
           (core.mkLib {
             dependencies = { };
-            projects = {
+            projects = _dependencies: {
               inherit dep;
             };
             modules = composedLib: {
@@ -4103,12 +4133,69 @@ let
       }
       && builtins.attrNames manifest.moduleProjects.nixos == builtins.attrNames manifest.modules.nixos;
 
-    lifecycleProjectsMustBeAnAttrset = throws (
-      core.mkLib {
-        dependencies = { };
-        projects = 42;
-      }
-    );
+    # `projects` is refused unless it is a function returning an
+    # attribute set. `tryEval` cannot read a message; caisson's
+    # nix-unit tests match it.
+    lifecycleProjectsMustBeASelection =
+      throws
+        (core.mkLib {
+          dependencies = { };
+          projects = 42;
+        }).caisson-core.libManifest
+      && throws
+        (core.mkLib {
+          dependencies.dep = projectTree;
+          projects = {
+            dep = projectTree;
+          };
+        }).caisson-core.libManifest
+      && throws
+        (core.mkLib {
+          dependencies = { };
+          projects = _dependencies: 42;
+        }).caisson-core.libManifest;
+
+    # `projects` receives the dependencies `mkLib` was given, as
+    # `defaultEcosystemSrc` does, and selects from them.
+    #
+    # A flake pin reader hands over a flake input as the flake itself,
+    # its outputs beside `pin`, so the dependency carries the manifest
+    # in `lib` and is the project.
+    lifecycleProjectsSelectAFlakeDependency =
+      let
+        composed = core.mkLib {
+          dependencies.dep = projectFlake;
+          projects = dependencies: { inherit (dependencies) dep; };
+        };
+      in
+      composed.fromTheProject
+      && composed.caisson-core.libManifest.modules.nixos."dep/service".config.origin == "project";
+
+    # A pin tool hands over a source tree, `{ outPath; pin; }`, which
+    # carries no manifest. Importing it gives the value of the
+    # default.nix at its root, the project's caisson top, which carries
+    # the manifest.
+    lifecycleProjectsImportASourceTreeDependency =
+      let
+        composed = core.mkLib {
+          dependencies.dep = projectTree;
+          projects = dependencies: { dep = import dependencies.dep; };
+        };
+      in
+      composed.fromTheProject
+      && composed.caisson-core.libManifest.modules.nixos."dep/service".config.origin == "project";
+
+    # The source tree itself, selected without importing it, carries
+    # no manifest and none of the registries, and contributes nothing.
+    lifecycleProjectsSourceTreeAloneContributesNothing =
+      let
+        manifest =
+          (core.mkLib {
+            dependencies.dep = projectTree;
+            projects = dependencies: { inherit (dependencies) dep; };
+          }).caisson-core.libManifest;
+      in
+      !(manifest.modules ? nixos) && !(manifest.libOverlays ? "dep/default");
 
     # caisson-core composes itself: the entries that make the
     # top-level value are those mkLib composes into a consumer, so

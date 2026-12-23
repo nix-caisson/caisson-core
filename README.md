@@ -148,8 +148,9 @@ core.mkLib {
   pkgSets = lib: { };                 # package configs by config name, each
                                       # an integration's mkConfiguration
                                       # call, given the registered lib
-  projects = { };                     # consumed upstream contributions,
-                                      # by project name
+  projects = dependencies: { inherit (dependencies) some-pin; };
+                                      # consumed projects by project name,
+                                      # selected from `dependencies`
   systems = [ "x86_64-linux" ];       # the platforms the tree builds on;
                                       # null when absent
   name = "my-project";                # the project's name, also the
@@ -440,12 +441,46 @@ composition assembled with `compose` directly.
 
 ### Projects
 
-A `projects` value is an attribute set with `libOverlays`,
-class-keyed `modules` and `pkgOverlays` dictionaries: the outputs a
-flake built on this machinery publishes. Its entries join the
-registered dictionaries under `<project>/<name>`, so the existing
-selections keep per-item choice and a local registration wins a name
-collision.
+`projects` is a function of `dependencies`, the same set
+`defaultEcosystemSrc` receives, returning the consumed projects by
+project name:
+
+```nix
+projects = dependencies: { inherit (dependencies) some-pin; };
+```
+
+A value that is not a function is refused with a message that shows
+this form.
+
+A project is read through `manifestOf`: where it carries a manifest,
+what that manifest exports (`outputs.exports`) is its contribution.
+A project with no manifest is an attribute set with `libOverlays`,
+class-keyed `modules` and `pkgOverlays` dictionaries itself. Its
+entries join the registered dictionaries under `<project>/<name>`, so
+the selections keep per-item choice and a local registration
+wins a name collision.
+
+What the function returns for a project depends on the pin reader of
+the caisson framework that produced `dependencies`:
+
+- `pins.flake` hands over each flake input as Nix resolved it, its
+  outputs included, so `lib` carries the manifest and the dependency
+  is the project.
+- `pins.flake-compat` hands over each flake input of a `flake.lock` as
+  flake-compat evaluates it, the same shape, so the selection is the
+  same.
+- `pins.npins` hands over each pin as the source tree npins fetched,
+  `{ outPath; pin; }`, which carries no manifest. The project is the
+  value of the `default.nix` at its root, which for a caisson project
+  is its caisson top.
+
+```nix
+# pins.flake or pins.flake-compat
+projects = dependencies: { inherit (dependencies) some-pin; };
+
+# pins.npins
+projects = dependencies: { some-pin = import dependencies.some-pin; };
+```
 
 Each registry records where an entry came from, so an export selector
 can keep the entries the composition registered:
@@ -499,7 +534,7 @@ The manifest is the self-description of the composition, recorded at
 | `root` | the tree being built; null for a composition that is not a top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name of that source in `dependencies`, or `null` when the selection builds the value in another way (`selectedSourceName`) |
-| `projects` | the `projects` argument as given |
+| `projects` | what the `projects` function returned |
 | `libOverlays`, `modules`, `pkgOverlays` | the registered dictionaries, with project entries prefixed and local entries winning |
 | `moduleProjects` | where each module came from |
 | `configs` | the `configs` registration |
