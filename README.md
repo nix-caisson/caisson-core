@@ -290,7 +290,7 @@ handed:
   too.
 - A tree with another layout writes the registrations by hand.
 
-`defaultDirs root` gives the four registrations of the table, for the
+`defaultDirs root` gives the registrations of the table, for the
 directories under `root`, as an attribute set with the names
 `modules`, `configs`, `libOverlays` and `pkgOverlays`. Each value is
 the function of the table, so a `mkLib` call inherits the ones it
