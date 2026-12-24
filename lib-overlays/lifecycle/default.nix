@@ -210,13 +210,20 @@ let
           imports = builtins.map (resolved null) (overlay.imports or [ ]);
         in
         if isKeyed overlay then
+          # `intersectAttrs` keeps the overlay value itself, so `compose`
+          # finds this entry the same as the entry an import reaches
+          # under its key, and does not walk it again.
           [
-            {
-              inherit (overlay) key;
-              origin = overlay.origin or null;
-              imports = keyedImports overlay.key (overlay.imports or [ ]);
-              overlay = overlay.overlay;
-            }
+            (
+              builtins.intersectAttrs {
+                key = null;
+                overlay = null;
+              } overlay
+              // {
+                origin = overlay.origin or null;
+                imports = keyedImports overlay.key (overlay.imports or [ ]);
+              }
+            )
           ]
         else
           let

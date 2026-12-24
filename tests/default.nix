@@ -517,6 +517,114 @@ let
           "test.ca"
         ];
 
+    # Two entries at each of 24 levels, each importing both entries of
+    # the level below: 2^24 paths reach the bottom level. The walk
+    # visits each entry once, so this evaluates at once, in the order
+    # of first occurrence.
+    sharedImportsAreWalkedOnce =
+      let
+        depth = 24;
+        level =
+          i:
+          let
+            below = if i == 0 then [ ] else level (i - 1);
+          in
+          builtins.map (name: entry "test.${name}${toString i}" below (_final: _prev: { })) [
+            "a"
+            "b"
+          ];
+        r = compose { entries = level depth; };
+      in
+      r.meta.order == builtins.concatMap (i: [
+        "test.a${toString i}"
+        "test.b${toString i}"
+      ]) (builtins.genList (i: i) (depth + 1));
+
+    # The same graph registered through mkLib, where each import is a
+    # name that the registry links to the entry, and each entry is
+    # rebuilt around its overlay on every path that reaches it.
+    sharedImportsOfRegisteredEntriesAreWalkedOnce =
+      let
+        depth = 24;
+        names = i: [
+          "a${toString i}"
+          "b${toString i}"
+        ];
+        composed = mkLibAll {
+          dependencies = { };
+          libOverlays =
+            lib:
+            builtins.listToAttrs (
+              builtins.concatMap (
+                i:
+                builtins.map (name: {
+                  inherit name;
+                  value = lib.caisson-core.mkLibOverlay (
+                    { ... }:
+                    {
+                      imports = if i == 0 then [ ] else names (i - 1);
+                      overlay = _final: prev: {
+                        applications = (prev.applications or 0) + 1;
+                      };
+                    }
+                  );
+                }) (names i)
+              ) (builtins.genList (i: i) (depth + 1))
+            );
+        };
+      in
+      composed.applications == 2 * (depth + 1);
+
+    # An entry reached again after a key beneath it took another entry
+    # is walked again, so the entry beneath it supplies the value as
+    # the last occurrence of its key.
+    entryReachedAgainAfterAReplacementIsWalkedAgain =
+      let
+        x1 = entry "test.x" [ ] (_final: _prev: { x = 1; });
+        x2 = entry "test.x" [ ] (_final: _prev: { x = 2; });
+        a = entry "test.a" [ x1 ] (_final: _prev: { });
+        r = compose {
+          entries = [
+            a
+            x2
+            a
+          ];
+        };
+      in
+      r.lib.x == 1
+      &&
+        r.meta.order == [
+          "test.x"
+          "test.a"
+        ];
+
+    # An entry whose first walk skipped an import because that key was
+    # on the path is walked again where it is reached off that path,
+    # and the import it skipped supplies the value then.
+    entryReachedOffACycleIsWalkedAgain =
+      let
+        p2 = entry "test.p" [ ] (_final: _prev: { p = "second"; });
+        q = entry "test.q" [ p2 ] (_final: _prev: { });
+        p = entry "test.p" [
+          q
+          p2
+        ] (_final: _prev: { p = "first"; });
+        r = entry "test.r" [ q ] (_final: _prev: { });
+        composed = compose {
+          entries = [
+            p
+            r
+          ];
+        };
+      in
+      composed.lib.p == "second"
+      &&
+        composed.meta.order == [
+          "test.q"
+          "test.p"
+          "test.r"
+        ];
+
     keylessAppliesAfterKeyedWorld =
       let
         keyed = entry "test.keyed" [ ] (_final: _prev: { fromKeyed = true; });
