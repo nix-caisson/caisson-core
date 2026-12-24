@@ -3476,6 +3476,98 @@ let
           }
         ];
 
+    # `unsafeCrossChildReferences.<class> = false` takes part in
+    # precedence as `true` does. A nearer parent that sets it to false
+    # through `forChildren` turns off a true from above for the
+    # configurations beneath it, and leaves the true in force elsewhere.
+    lifecycleCrossChildReferencesNearerFalseWins =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.unsafeCrossChildReferences.stub = true;
+            children.group.off = classed "group" "group" lib (lib: {
+              forChildren.unsafeCrossChildReferences.stub = false;
+              children.stub.inside = classed "stub" "stub" lib (lib: {
+                children.group.on = classed "group" "group" lib (lib: {
+                  forChildren.unsafeCrossChildReferences.stub = true;
+                  children.stub.deep = classed "stub" "stub" lib (_lib: { });
+                });
+              });
+            });
+            children.stub.outside = classed "stub" "stub" lib (_lib: { });
+          })
+        );
+        inside = top.children.group.off.children.stub.inside;
+      in
+      inside.crossChildLevel == null
+      && inside.crossChildLevelPath == null
+      && top.children.stub.outside.crossChildLevelPath == [ ]
+      && !top.children.stub.outside.crossChildLevel.childless
+      && inside.children.group.on.children.stub.deep.crossChildLevelPath == [
+        {
+          type = "group";
+          name = "off";
+        }
+        {
+          type = "stub";
+          name = "inside";
+        }
+        {
+          type = "group";
+          name = "on";
+        }
+      ];
+
+    # A false through `forDirectChildren` beats a true through
+    # `forNearestChildren`, and a false through `forNearestChildren`
+    # beats a true through `forChildren`. A true through
+    # `forDirectChildren` still beats a false through
+    # `forNearestChildren`.
+    lifecycleCrossChildReferencesFalseByContainer =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.unsafeCrossChildReferences.stub = true;
+            forNearestChildren.unsafeCrossChildReferences.stub = true;
+            forDirectChildren.unsafeCrossChildReferences.stub = false;
+            children.stub.direct = classed "stub" "stub" lib (lib: {
+              children.stub.below = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.near = classed "group" "group" lib (lib: {
+              forNearestChildren.unsafeCrossChildReferences.stub = false;
+              children.stub.nearest = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.both = classed "group" "group" lib (lib: {
+              forNearestChildren.unsafeCrossChildReferences.stub = false;
+              forDirectChildren.unsafeCrossChildReferences.stub = true;
+              children.stub.child = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        direct = top.children.stub.direct;
+      in
+      direct.crossChildLevel == null
+      # The nearest setting connected at `direct` whether or not it won,
+      # so beneath it the true through `forChildren` is in force.
+      && direct.children.stub.below.crossChildLevelPath == [ ]
+      && top.children.group.near.children.stub.nearest.crossChildLevel == null
+      && top.children.group.both.children.stub.child.crossChildLevelPath == [
+        {
+          type = "group";
+          name = "both";
+        }
+      ];
+
     # `elide` keeps, of each path, its last segment and the segments
     # where paths that end in the same name fork. A name that is alone
     # stays bare whatever sits above it, so a system above a
