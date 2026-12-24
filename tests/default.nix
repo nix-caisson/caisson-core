@@ -2550,10 +2550,10 @@ let
     # Where a configuration that is evaluated per system is declared
     # inside another, it is evaluated for the system of its parent by
     # default. A parent that returns a list (`forChildren.systems`)
-    # has such children evaluated for those systems instead, a
-    # configuration evaluated
-    # once narrows what its children are evaluated for the same way,
-    # and a listed system that is not allowed where the parent is
+    # has such children evaluated for those systems instead, systems
+    # the composition does not declare included. A configuration
+    # evaluated once narrows what its children are evaluated for the
+    # same way, and a listed system that is not in force where it is
     # declared is refused.
     lifecycleSystemsInForceBeneathAConfiguration =
       let
@@ -2596,6 +2596,10 @@ let
               children.machine.inner = machine lib (_lib: { });
               children.stub.quiet = stubIntegration "stub" lib (_lib: { });
             });
+            children.stub.widening = stubIntegration "stub" lib (lib: {
+              forChildren.systems = [ "powerpc64le-linux" ];
+              children.machine.inner = machine lib (_lib: { });
+            });
           })
         );
         x86 = top.children.system.x86_64-linux.children.machine;
@@ -2611,7 +2615,11 @@ let
       && builtins.attrNames x86.serving.children.system == [ "aarch64-linux" ]
       && x86.serving.children.system.aarch64-linux.children.machine.image.outputs.marker == "aarch64-linux"
       && x86.serving.systems == [ "x86_64-linux" ]
-      && throws (builtins.attrNames x86.outside.children.system)
+      && builtins.attrNames x86.outside.children.system == [ "powerpc64le-linux" ]
+      &&
+        x86.outside.children.system.powerpc64le-linux.children.machine.image.outputs.marker
+        == "powerpc64le-linux"
+      && throws (builtins.attrNames top.children.stub.widening.children.system)
       && builtins.attrNames narrowing.children.system == [
         "riscv64-linux"
         "x86_64-linux"
@@ -2699,6 +2707,93 @@ let
       ]
       && throws outside.children
       && throws stating.children;
+
+    # A configuration for x86_64-linux that declares a configuration
+    # for a Raspberry Pi states aarch64-linux for its children. The Pi
+    # is evaluated for aarch64-linux alone, and the configuration that
+    # declares it for x86_64-linux alone. This holds in a composition
+    # that declares x86_64-linux, and in one that declares both
+    # systems with the declaring configuration in a group narrowed to
+    # x86_64-linux or in a group that states x86_64-linux as its
+    # system. A group that states its system still narrows, and a
+    # system outside the systems in force where it is declared is
+    # refused.
+    lifecyclePerSystemParentGivesItsChildrenAnotherSystem =
+      let
+        machine =
+          lib: module:
+          perSystemStubIntegration "machine" lib (
+            lib:
+            {
+              marker = lib.caisson-core.evalManifest.system;
+            }
+            // module lib
+          );
+        laptop =
+          lib:
+          machine lib (lib: {
+            forChildren.systems = [ "aarch64-linux" ];
+            children.machine.pi = machine lib (_lib: { });
+          });
+        evaluationsIn = configuration: builtins.attrNames (configuration.children.system or { });
+        piOf =
+          laptopEvaluations:
+          laptopEvaluations.x86_64-linux.children.machine.laptop.children.system.aarch64-linux.children.machine.pi;
+        laptopsOf =
+          holder: builtins.mapAttrs (_: system: system.children.machine.laptop) holder.children.system;
+        x86Only =
+          let
+            composed = core.mkLib {
+              dependencies = { };
+              systems = [ "x86_64-linux" ];
+            };
+          in
+          composed.caisson-core.finalizeTop (
+            stubIntegration "holder" composed (lib: {
+              children.machine.laptop = laptop lib;
+            })
+          );
+        narrowed =
+          let
+            composed = core.mkLib {
+              dependencies = { };
+              systems = [
+                "x86_64-linux"
+                "aarch64-linux"
+              ];
+            };
+          in
+          composed.caisson-core.finalizeTop (
+            stubIntegration "holder" composed (lib: {
+              children.stub.x86 = stubIntegration "stub" lib (lib: {
+                forChildren.systems = [ "x86_64-linux" ];
+                children.machine.laptop = laptop lib;
+              });
+              children.stub.stated = stubIntegrationWith { system = "x86_64-linux"; } "stub" lib (lib: {
+                children.machine.laptop = laptop lib;
+              });
+              children.stub.widening = stubIntegrationWith { system = "x86_64-linux"; } "stub" lib (lib: {
+                forChildren.systems = [ "riscv64-linux" ];
+                children.machine.laptop = laptop lib;
+              });
+            })
+          );
+        holds =
+          holder:
+          let
+            laptops = laptopsOf holder;
+            pi = piOf holder.children.system;
+          in
+          evaluationsIn holder == [ "x86_64-linux" ]
+          && laptops.x86_64-linux.outputs.marker == "x86_64-linux"
+          && evaluationsIn laptops.x86_64-linux == [ "aarch64-linux" ]
+          && pi.outputs.marker == "aarch64-linux"
+          && evaluationsIn pi == [ ];
+      in
+      holds x86Only
+      && holds narrowed.children.stub.x86
+      && holds narrowed.children.stub.stated
+      && throws (builtins.attrNames narrowed.children.stub.widening.children.system);
 
     # A configuration inherits `defaultEcosystemSrc` and the names of
     # the dependencies it selects, so a configuration nested at any
