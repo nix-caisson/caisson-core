@@ -23,6 +23,16 @@ let
 
   throws = expr: !(builtins.tryEval (builtins.deepSeq expr true)).success;
 
+  # Every registered lib overlay that is not an entry of caisson-core,
+  # for a test whose subject is not the selection: the default
+  # selection holds the entries named `default` alone.
+  everyRegisteredLibOverlay =
+    lib:
+    builtins.filter (entry: entry.project != "caisson-core") (
+      builtins.attrValues lib.caisson-core.libManifest.libOverlays
+    );
+  mkLibAll = args: core.mkLib ({ libOverlayImports = everyRegisteredLibOverlay; } // args);
+
   # A stub integration's constructor, over the lib it is called
   # through: its evaluator applies `module` to the lib the evaluation
   # runs on, and it finalizes the configurations the module returns
@@ -152,8 +162,10 @@ let
       argument = "libOverlays";
       mk = lib: lib.caisson-core.mkLibOverlay;
       registryOf = composed: composed.caisson-core.libManifest.libOverlays;
-      # mkLib composes the library from the default selection.
+      # mkLib composes the library from the selection, here every
+      # registered entry.
       builtFrom = composed: composed;
+      mkLib = mkLibAll;
     };
     Pkg = {
       argument = "pkgOverlays";
@@ -161,6 +173,7 @@ let
       registryOf = composed: composed.caisson-core.libManifest.pkgOverlays;
       # Nothing in caisson-core ties a package set: fold every
       # registered entry, as an integration would.
+      mkLib = core.mkLib;
       builtFrom =
         composed:
         applyPkgOverlays (
@@ -192,7 +205,7 @@ let
       # `importOf mk` says.
       producerWith =
         importOf:
-        core.mkLib {
+        kind.mkLib {
           dependencies = { };
           ${kind.argument} =
             lib:
@@ -217,7 +230,7 @@ let
 
       consumerOf =
         producer: extra:
-        core.mkLib {
+        kind.mkLib {
           dependencies = { };
           projects.producer.${kind.argument} = localOf producer;
           ${kind.argument} = lib: extra (kind.mk lib);
@@ -264,7 +277,7 @@ let
       # A name nothing registers is refused, where the entry is built.
       ImportOfAnUnregisteredNameIsRefused = throws (
         (kind.builtFrom (
-          core.mkLib {
+          kind.mkLib {
             dependencies = { };
             ${kind.argument} =
               lib:
@@ -299,7 +312,7 @@ let
       DifferentEntriesUnderOneKeyAreRefused = throws (
         builtins.attrNames (
           kind.builtFrom (
-            core.mkLib {
+            kind.mkLib {
               dependencies = { };
               ${kind.argument} =
                 lib:
@@ -328,7 +341,7 @@ let
       # takes the position of the first and the value of the last.
       AKeyReachedTwiceTakesTheFirstPositionAndTheLastValue =
         let
-          composed = core.mkLib {
+          composed = kind.mkLib {
             dependencies = { };
             ${kind.argument} =
               lib:
@@ -793,7 +806,7 @@ let
           imports = [ deeper ];
           overlay = _final: prev: { deep = prev.deeper + "e"; };
         };
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             main = lib.caisson-core.mkLibOverlay (
@@ -821,7 +834,7 @@ let
 
     lifecycleComposesOverlays =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             a-base = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { marker = 1; }; });
@@ -844,7 +857,7 @@ let
     # not by the upstream function that reads the name internally.
     lifecycleSourceLibraryEntryComposesFromTheDeclaredSource =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies.lib-stub = ./fixtures/lib-stub;
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.lib-stub; };
           libOverlays = lib: {
@@ -867,7 +880,7 @@ let
     # it was built from and the project that registered it.
     lifecycleSourceLibraryEntryRecordsItsFile =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies.lib-stub = ./fixtures/lib-stub;
           name = "probe-project";
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.lib-stub; };
@@ -892,7 +905,7 @@ let
       let
         withImporter =
           importer:
-          core.mkLib {
+          mkLibAll {
             dependencies = { };
             libOverlays = lib: {
               probe = lib.caisson-core.mkLibOverlay (
@@ -925,12 +938,12 @@ let
               overlay = final: _prev: { viaUpstream = final.stubIncrement 1; };
             }
           );
-        otherTree = core.mkLib {
+        otherTree = mkLibAll {
           dependencies.lib-stub = ./fixtures/lib-stub;
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.lib-stub; };
           libOverlays = lib: { exported = exported lib; };
         };
-        here = core.mkLib {
+        here = mkLibAll {
           dependencies.other-lib-stub = ./fixtures/other-lib-stub;
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.other-lib-stub; };
           projects.other.libOverlays = {
@@ -995,12 +1008,12 @@ let
               ];
             };
         };
-        project = core.mkLib {
+        project = mkLibAll {
           dependencies.project-probe = "project";
           defaultEcosystemSrc = dependencies: { probe = dependencies.project-probe; };
           libOverlays = _lib: { inherit reader; };
         };
-        consumer = core.mkLib {
+        consumer = mkLibAll {
           dependencies.pinned = "consumer-pin";
           dependencies.probe = "shadowed";
           dependencies.consumer-probe = "consumer";
@@ -1030,7 +1043,7 @@ let
     # is the one composed.
     lifecycleRegistrationReplacesAnImportedEntry =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             lib-from-source = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { stubIncrement = n: n * 3; }; });
@@ -1056,7 +1069,7 @@ let
     # through `closure-lib`, inside its `overlay` function.
     lifecycleOverlayReadsDependenciesThroughClosureLib =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = {
             probe = 42;
           };
@@ -1078,7 +1091,7 @@ let
     # lib and the registration helpers for its kind of file.
     lifecycleClosureAttributeNames =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             a = lib.caisson-core.mkLibOverlay (
@@ -1154,7 +1167,7 @@ let
 
     lifecycleOverlayClosureCarriesLib =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             marker = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { marker = "composed"; }; });
@@ -1218,7 +1231,7 @@ let
 
     readersMkLibOverlaysReadsEntries =
       let
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: lib.caisson-core.mkLibOverlays ./fixtures/lib-overlays-dir;
         };
@@ -1380,7 +1393,7 @@ let
     readersDefaultDirsAppendThroughALet =
       let
         dirs = core.defaultDirs ./fixtures/default-dirs;
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           modules =
             lib:
@@ -1562,6 +1575,7 @@ let
         "entries"
         "history"
         "inputs"
+        "libOverlayImports"
         "libOverlays"
         "moduleProjects"
         "modules"
@@ -2019,7 +2033,7 @@ let
           _type = "caisson-manifest";
           type = "probe";
         };
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
             reader = lib.caisson-core.mkLibOverlay (
@@ -3496,8 +3510,8 @@ let
         readBy = "the replacement, at modules-dir";
       };
 
-    # `libOverlayImports` replaces the default selection, every
-    # registered overlay, and `extraLibOverlayImports` adds to the
+    # `libOverlayImports` replaces the default selection, the entry
+    # named `default`, and `extraLibOverlayImports` adds to the
     # selection, whichever it is.
     lifecycleExtraLibOverlayImportsAddToTheSelection =
       let
@@ -3511,48 +3525,156 @@ let
             {
               dependencies = { };
               libOverlays = _lib: {
-                one = marking "one";
-                two = marking "two";
+                default = marking "default";
+                other = marking "other";
               };
             }
             // selection
           );
         marks = lib: {
-          one = lib.one or false;
-          two = lib.two or false;
+          default = lib.default or false;
+          other = lib.other or false;
           added = lib.added or false;
         };
       in
       marks (compose { }) == {
-        one = true;
-        two = true;
+        default = true;
+        other = false;
         added = false;
       }
       && marks (compose {
-        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.one ];
+        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
       }) == {
-        one = true;
-        two = false;
+        default = false;
+        other = true;
         added = false;
       }
       && marks (compose {
         extraLibOverlayImports = _lib: [ (marking "added") ];
       }) == {
-        one = true;
-        two = true;
+        default = true;
+        other = false;
         added = true;
       }
       && marks (compose {
-        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.one ];
+        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
         extraLibOverlayImports = _lib: [ (marking "added") ];
       }) == {
-        one = true;
-        two = false;
+        default = false;
+        other = true;
         added = true;
       }
       && throws (compose {
         extraLibOverlayImports = [ ];
       });
+
+    # The entries named `core` and `default` mean the same for a
+    # project the composition lists as for the composition: `core`
+    # composes whatever the selection, `default` composes unless a
+    # selection replaces it, and any other entry composes once a
+    # selection names it.
+    lifecycleCoreAndDefaultLibOverlaysOfAProject =
+      let
+        marking = name: {
+          imports = [ ];
+          overlay = _final: _prev: { ${name} = true; };
+        };
+        compose =
+          selection:
+          core.mkLib (
+            {
+              dependencies = { };
+              projects.dep.libOverlays = {
+                core = marking "depCore";
+                default = marking "depDefault";
+                extra = marking "depExtra";
+              };
+              libOverlays = _lib: {
+                core = marking "localCore";
+                default = marking "localDefault";
+                extra = marking "localExtra";
+              };
+            }
+            // selection
+          );
+        marks = lib: {
+          depCore = lib.depCore or false;
+          depDefault = lib.depDefault or false;
+          depExtra = lib.depExtra or false;
+          localCore = lib.localCore or false;
+          localDefault = lib.localDefault or false;
+          localExtra = lib.localExtra or false;
+        };
+      in
+      marks (compose { }) == {
+        depCore = true;
+        depDefault = true;
+        depExtra = false;
+        localCore = true;
+        localDefault = true;
+        localExtra = false;
+      }
+      && marks (compose {
+        extraLibOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays."dep/extra" ];
+      }) == {
+        depCore = true;
+        depDefault = true;
+        depExtra = true;
+        localCore = true;
+        localDefault = true;
+        localExtra = false;
+      }
+      && marks (compose { libOverlayImports = _lib: [ ]; }) == {
+        depCore = true;
+        depDefault = false;
+        depExtra = false;
+        localCore = true;
+        localDefault = false;
+        localExtra = false;
+      };
+
+    # The manifest records how the composition selected its lib
+    # overlays: the act, the entries named `core` and `default` with
+    # the file each was built from, and the keys the selection named.
+    lifecycleLibOverlaySelectionIsRecorded =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          projects.dep.libOverlays = {
+            default = {
+              imports = [ ];
+              overlay = _final: _prev: { };
+            };
+          };
+          libOverlays = lib: {
+            core = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/base;
+            extra = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/top;
+          };
+          extraLibOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.extra ];
+        };
+        record = composed.caisson-core.libManifest.libOverlayImports;
+      in
+      record == {
+        act = "appended";
+        core = [
+          {
+            key = "core";
+            level = null;
+            file = toString ./fixtures/history-overlays/base;
+          }
+        ];
+        default = [
+          {
+            key = "dep/default";
+            level = null;
+            file = null;
+          }
+        ];
+        selected = [
+          "dep/default"
+          "extra"
+        ];
+      };
 
     # `definers` names every layer that defines a path, the winner last,
     # with the value after each layer and its binding position when the
@@ -3745,6 +3867,7 @@ let
       let
         outer = core.mkLib { dependencies = { }; };
         inner = outer.caisson-core.mkLib {
+          libOverlayImports = everyRegisteredLibOverlay;
           dependencies.lib-stub = ./fixtures/lib-stub;
           defaultEcosystemSrc = dependencies: { probe-lib = dependencies.lib-stub; };
           libOverlays = lib: {
@@ -3773,7 +3896,7 @@ let
             config.origin = "dep";
           };
         };
-        composed = core.mkLib {
+        composed = mkLibAll {
           dependencies = { };
           projects = {
             inherit dep;
@@ -4210,7 +4333,7 @@ let
     # Resolution reads the dependencies: a dependency named exactly as
     # the ecosystem supplies the source when nothing is declared.
     lifecycleSourceLibraryFromDependencies =
-      (core.mkLib {
+      (mkLibAll {
         dependencies.probe-lib = ./fixtures/lib-stub;
         libOverlays = lib: {
           lib-from-source = lib.caisson-core.mkLibOverlay ./fixtures/lib-from-source;
