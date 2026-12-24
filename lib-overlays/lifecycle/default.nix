@@ -899,19 +899,27 @@ let
             if (given.defaultPkgs or null) != null then given.defaultPkgs else parent.defaultPkgs or null;
           # The systems in force beneath `parent`: the list `parent`
           # states for its descendants, else the list
-          # in force at `parent`. A stated list is taken from the
-          # systems in force where `parent` is declared, which for a
-          # configuration evaluated at a system is the list in force
-          # beneath the parent that declares it: for an evaluation of
-          # a per-system configuration, the list above its system.
+          # in force at `parent`. An evaluation of a per-system
+          # configuration sets the systems of its children with the
+          # list it states, which may hold systems other than the one
+          # it is evaluated for. Any other configuration narrows: the
+          # list it states is taken from the systems in force where it
+          # is declared, which for a configuration evaluated once that
+          # states its system is the list in force beneath the parent
+          # that declares it.
           systems =
             let
               stated = given.systems or null;
               atSystem = parent ? system && (parent.type or null) != "system";
+              perSystemEvaluation = atSystem && (parent.parent.type or null) == "system";
               declaredWith =
                 if atSystem then (inheritedFrom parent.parent).systems or null else parent.systems or null;
               allowed = if declaredWith == null then [ ] else declaredWith;
-              outside = builtins.filter (system: !(builtins.elem system allowed)) stated;
+              outside =
+                if perSystemEvaluation then
+                  [ ]
+                else
+                  builtins.filter (system: !(builtins.elem system allowed)) stated;
             in
             if stated == null then
               parent.systems or null

@@ -2550,10 +2550,10 @@ let
     # Where a configuration that is evaluated per system is declared
     # inside another, it is evaluated for the system of its parent by
     # default. A parent that returns a list (`forChildren.systems`)
-    # has such children evaluated for those systems instead, a
-    # configuration evaluated
-    # once narrows what its children are evaluated for the same way,
-    # and a listed system that is not allowed where the parent is
+    # has such children evaluated for those systems instead, systems
+    # the composition does not declare included. A configuration
+    # evaluated once narrows what its children are evaluated for the
+    # same way, and a listed system that is not in force where it is
     # declared is refused.
     lifecycleSystemsInForceBeneathAConfiguration =
       let
@@ -2596,6 +2596,10 @@ let
               children.machine.inner = machine lib (_lib: { });
               children.stub.quiet = stubIntegration "stub" lib (_lib: { });
             });
+            children.stub.widening = stubIntegration "stub" lib (lib: {
+              forChildren.systems = [ "powerpc64le-linux" ];
+              children.machine.inner = machine lib (_lib: { });
+            });
           })
         );
         x86 = top.children.system.x86_64-linux.children.machine;
@@ -2611,7 +2615,11 @@ let
       && builtins.attrNames x86.serving.children.system == [ "aarch64-linux" ]
       && x86.serving.children.system.aarch64-linux.children.machine.image.outputs.marker == "aarch64-linux"
       && x86.serving.systems == [ "x86_64-linux" ]
-      && throws (builtins.attrNames x86.outside.children.system)
+      && builtins.attrNames x86.outside.children.system == [ "powerpc64le-linux" ]
+      &&
+        x86.outside.children.system.powerpc64le-linux.children.machine.image.outputs.marker
+        == "powerpc64le-linux"
+      && throws (builtins.attrNames top.children.stub.widening.children.system)
       && builtins.attrNames narrowing.children.system == [
         "riscv64-linux"
         "x86_64-linux"
