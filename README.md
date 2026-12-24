@@ -633,7 +633,7 @@ machine, a home, a flake. It learns its name and its parent from
 where it is declared, so a configuration is a function
 `{ name, parent }: <manifest>`.
 
-`caisson-core.mkConfiguration { type; evaluate; record ? { }; perSystem ? false; }`
+`caisson-core.mkConfiguration { type; evaluate; record ? { }; perSystem ? false; system ? null; }`
 returns one:
 
 | Argument | Meaning |
@@ -642,6 +642,7 @@ returns one:
 | `evaluate` | the call of the evaluator. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns `value`, `outputs` and `children`, the finalized child configurations of this configuration by integration and then name |
 | `record` | plain data the integration adds to the manifest. It may not name a field `mkConfiguration` writes |
 | `perSystem` | whether the configuration is evaluated once per system (below) |
+| `system` | the system a configuration evaluated once is evaluated for, null for none (below). A per-system configuration may not state one |
 
 Nothing is evaluated until the manifest the function returns has its
 `value`, `outputs` or `children` read.
@@ -725,6 +726,11 @@ where it is declared:
   NixOS configuration, for the same system. The manifest of each
   evaluation of the NixOS configuration holds that system as
   `systems`.
+- Nested in a configuration evaluated once that states its `system`:
+  that system, by default. The manifest of that configuration holds
+  the system as `system` and as `systems`. The system it states has to
+  be among the systems in force where it is declared, and another
+  system is refused.
 - A configuration changes what the configurations nested in it get
   by returning `forChildren.systems` (next section).
 

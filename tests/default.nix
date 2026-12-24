@@ -2518,6 +2518,80 @@ let
         "riscv64-linux"
       ];
 
+    # A configuration evaluated once can state the system it is
+    # evaluated for. Its manifest holds that system as `system`, and the
+    # per-system configurations nested in it are evaluated for that
+    # system only, unless it returns another list from the systems in
+    # force where it is declared. A configuration that states no system
+    # has none. A system outside the systems in force where it is
+    # declared is refused, and so is a system stated by a per-system
+    # configuration.
+    lifecycleConfigurationEvaluatedOnceStatesItsSystem =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+          systems = [
+            "x86_64-linux"
+            "aarch64-linux"
+          ];
+        };
+        machine =
+          lib: module:
+          perSystemStubIntegration "machine" lib (
+            lib:
+            {
+              marker = lib.caisson-core.evalManifest.system;
+            }
+            // module lib
+          );
+        atSystem =
+          system: lib: module:
+          stubIntegrationWith { inherit system; } "stub" lib module;
+        top = composed.caisson-core.finalizeTop (
+          stubIntegration "holder" composed (lib: {
+            children.stub.pinned = atSystem "aarch64-linux" lib (lib: {
+              marker = lib.caisson-core.evalManifest.system;
+              children.machine.node = machine lib (_lib: { });
+            });
+            children.stub.widening = atSystem "aarch64-linux" lib (lib: {
+              forChildren.systems = [ "x86_64-linux" ];
+              children.machine.node = machine lib (_lib: { });
+            });
+            children.stub.plain = stubIntegration "stub" lib (lib: {
+              children.machine.node = machine lib (_lib: { });
+            });
+          })
+        );
+        holding =
+          children:
+          composed.caisson-core.finalizeTop (stubIntegration "holder" composed (lib: { children = children lib; }));
+        outside = holding (lib: {
+          stub.outside = atSystem "riscv64-linux" lib (_lib: { });
+        });
+        stating = holding (lib: {
+          machine.stating = stubIntegrationWith {
+            perSystem = true;
+            system = "x86_64-linux";
+          } "machine" lib (_lib: { });
+        });
+        pinned = top.children.stub.pinned;
+        plain = top.children.stub.plain;
+      in
+      pinned.system == "aarch64-linux"
+      && pinned.systems == [ "aarch64-linux" ]
+      && pinned.outputs.marker == "aarch64-linux"
+      && builtins.attrNames pinned.children.system == [ "aarch64-linux" ]
+      && pinned.children.system.aarch64-linux.children.machine.node.outputs.marker == "aarch64-linux"
+      && builtins.attrNames top.children.stub.widening.children.system == [ "x86_64-linux" ]
+      && !(plain ? system)
+      && builtins.attrNames plain.children.system == [
+        "aarch64-linux"
+        "x86_64-linux"
+      ]
+      && throws outside.children
+      && throws stating.children;
+
     # A configuration inherits `defaultEcosystemSrc` and the names of
     # the dependencies it selects, so a configuration nested at any
     # depth, an evaluation per system included, names the dependency a
