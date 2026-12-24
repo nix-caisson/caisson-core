@@ -1134,8 +1134,12 @@ let
   # per-class `extraDefaultModuleImports`, for the configurations of
   # the class among its direct children (`connectNearest`). Each of
   # the three may hold `unsafeCrossChildReferences`, by class a
-  # boolean: the configurations of the class it reaches read the full
-  # evaluation of this one as `crossChildLevel`.
+  # boolean. Set through `forChildren`, it applies to the
+  # configurations of the class nested in this one at any depth.
+  # Set through `forNearestChildren`, it applies to the nearest of
+  # them. Set through `forDirectChildren`, it applies to those among
+  # its direct children. The configurations it applies to get the
+  # full evaluation of this one as `crossChildLevel`.
   #
   # `evaluate` may also return `argsNeeded` and `discoverArgs`, for a
   # deferred configuration (`mkDeferredConfiguration`), which the
@@ -1413,8 +1417,9 @@ let
             })
             // {
               inherit system;
-              # The children of this evaluation are evaluated for its
-              # system only, unless it returns another list
+              # The configurations nested in this evaluation are
+              # evaluated for its system only, until it or a
+              # configuration nested in it returns another list
               # (`forChildren.systems`).
               systems = [ system ];
             }

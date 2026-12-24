@@ -2250,7 +2250,8 @@ let
     # child of the configuration that declares the per-system
     # configuration. The system above an evaluation holds every system
     # the configuration is evaluated for. The evaluation holds its
-    # system, which is the default for the children of the evaluation.
+    # system, which is the default for the configurations nested in
+    # the evaluation.
     lifecyclePerSystemConfigurationIsAnEvaluationPerSystem =
       let
         composedWith =

@@ -472,7 +472,7 @@ the caisson framework that produced `dependencies`:
 - `pins.npins` hands over each pin as the source tree npins fetched,
   `{ outPath; pin; }`, which carries no manifest. The project is the
   value of the `default.nix` at its root, which for a caisson project
-  is its caisson top.
+  is its caisson top, the outermost configuration of the project.
 
 ```nix
 # pins.flake or pins.flake-compat
@@ -531,7 +531,7 @@ The manifest is the self-description of the composition, recorded at
 | `type` | `"lib"` |
 | `name` | the name of the project as declared on `mkLib`; absent when none is declared |
 | `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies in the tree of the root, and `pin.dir` is kept otherwise. Each dependency that is an attribute set carries `upgrade`, its default updater (see Dependencies and the root) |
-| `root` | the tree being built; null for a composition that is not a top |
+| `root` | the tree being built; null for a composition that is not a caisson top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name of that source in `dependencies`, or `null` when the selection builds the value in another way (`selectedSourceName`) |
 | `projects` | what the `projects` function returned |
@@ -648,10 +648,10 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   checking with `builtins.functionArgs` that its pattern names exactly
   `name` and `parent`, and requires a manifest back, or the
   evaluations by system of a per-system configuration.
-- `finalizeTop configuration` finalizes the configuration a top ends
-  with. Its name is the name the composition declares on `mkLib`,
-  absent when it declares none, and its parent is the manifest of the
-  lib.
+- `finalizeTop configuration` finalizes the configuration a caisson
+  top ends with. Its name is the name the composition declares on
+  `mkLib`, absent when it declares none. Its parent is the manifest
+  of the lib.
 
 ### Evaluating a configuration with and without its children
 
@@ -721,8 +721,8 @@ where it is declared:
   NixOS configuration, for the same system. The manifest of each
   evaluation of the NixOS configuration holds that system as
   `systems`.
-- A parent changes what its children get by returning
-  `forChildren.systems` (next section).
+- A configuration changes what the configurations nested in it get
+  by returning `forChildren.systems` (next section).
 
 ### What an evaluation gives its descendants
 
@@ -734,7 +734,7 @@ the manifest as `forChildren`.
 | --- | --- |
 | `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection of that class, those from the caisson top first |
 | `defaultPkgs` | a selection of the package set for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
-| `systems` | the systems its per-system children are evaluated for. Null when it states none |
+| `systems` | the systems that the per-system configurations nested in it are evaluated for, until a configuration nested in it states another list. Null when it states none |
 
 How they are inherited:
 
@@ -775,7 +775,7 @@ beneath the evaluation:
   `defaultModuleImports.C` after the selections that configuration
   inherits, with its `level`, its `file` and `nearest = true`. The
   additions that reach the same configuration are in tree order, those
-  from the top first.
+  from the caisson top first.
 - The configurations beneath that configuration do not inherit it. A
   configuration of class C passes on its additions for C, which
   connect at the next configurations of class C nested in that
@@ -892,9 +892,9 @@ other child.
 `caisson-core.elide paths` gives, for each of a set of things in a
 tree, the segments needed to tell it apart from the others.
 
-- A path is the list of `{ type, name }` segments from the top down
-  to the thing, ending in the name of the thing. A system is a
-  segment of type `system`.
+- A path is the list of `{ type, name }` segments from the caisson
+  top down to the thing, ending in the name of the thing. A system is
+  a segment of type `system`.
 - The result has, for each path in order, the segments kept, as
   strings.
 
@@ -929,10 +929,11 @@ It returns null when the value carries none.
 ### The address of a manifest: `namePathOf`
 
 `namePathOf` gives the name path of a manifest: the `{ type; name; }`
-of every manifest beneath the top down to it, which is its address
-under `children` of the top's manifest. The top is the first manifest
-of the chain that is a configuration, neither a lib nor a system, and
-the top and what is above it have the empty path. The events of
+of every manifest beneath the caisson top down to it, which is its
+address under `children` in the manifest of the caisson top. The
+manifest of the caisson top is the first manifest in the chain that
+is a configuration, neither a lib nor a system. The caisson top and
+what is above it have the empty path. The events of
 `history` name their manifest by this path.
 
 Higher layers project the `libOverlays` and `modules` outputs of a
@@ -956,10 +957,10 @@ caisson framework has readers for flakes, flake-compat and npins).
   that directory lies inside the root's tree, the manifest records
   the pin files relative to the root.
 - `root` is `{ outPath; dirty; rev; … }`, the source-info fields of
-  the tree, or null for a composition that is not a top. Its out path
-  is read only for a dependency with a `pin.dir`, since inside a flake's
-  `outputs` the out path of `self` cannot be read while the outputs
-  are being computed.
+  the tree, or null for a composition that is not a caisson top. Its
+  out path is read only for a dependency with a `pin.dir`, since
+  inside a flake's `outputs` the out path of `self` cannot be read
+  while the outputs are being computed.
 
 `upgrades` names the default updater of a dependency: the program on
 the workstation that moves it to a newer revision, which a tool such
