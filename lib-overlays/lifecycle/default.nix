@@ -860,9 +860,10 @@ let
   #
   # `crossChildFrom` holds, by class, the level whose full evaluation
   # the configurations of that class beneath read
-  # (`forChildren.unsafeCrossChildReferences`): `parent` itself for a
-  # class it sets, else what reached `parent`, so the nearest parent
-  # that set it wins.
+  # (`forChildren.unsafeCrossChildReferences`), or null for a class the
+  # nearest parent that set it set to false: `parent` itself, or null,
+  # for a class it sets, else what reached `parent`, so the nearest
+  # parent that set it wins.
   inheritedFrom =
     parent:
     let
@@ -878,9 +879,7 @@ let
       nearestCrossPending = nearestCrossPendingBeneath parent;
       crossChildFrom =
         (parent.crossChildFrom or { })
-        // builtins.mapAttrs (_: _: parent) (
-          filterTrue ((parent.forChildren or { }).unsafeCrossChildReferences or { })
-        );
+        // crossLevelsSetBy parent ((parent.forChildren or { }).unsafeCrossChildReferences or { });
     }
     // (if parent ? defaultModuleImports then { defaultModuleImports = defaultsAbove; } else { })
     // (
@@ -992,9 +991,17 @@ let
       builtins.filter (class: flags.${class} != true) (builtins.attrNames flags)
     );
 
+  # By class, the level a setting of `unsafeCrossChildReferences` at
+  # `level` selects: `level` for a class set to true, null for a class
+  # set to false. A null takes part in precedence as a level does, so a
+  # nearer parent, or a container that beats another, turns the
+  # setting off.
+  crossLevelsSetBy = level: builtins.mapAttrs (_: on: if on then level else null);
+
   # The settings of `forNearestChildren.unsafeCrossChildReferences`
   # that a manifest beneath `parent` receives, by class: the childless
-  # manifest of the level that set it. They pass on as the additions
+  # manifest of the level that set it to true, or null where it set it
+  # to false. They pass on as the additions
   # for the nearest children do (`nearestPendingBeneath`): a
   # configuration of class C connects the setting for C and passes it
   # no further. A level's own setting replaces one that reached it, so
@@ -1007,9 +1014,7 @@ let
       passed = if connectedHere == null then reached else builtins.removeAttrs reached [ connectedHere ];
     in
     passed
-    // builtins.mapAttrs (_: _: parent) (
-      filterTrue ((parent.forNearestChildren or { }).unsafeCrossChildReferences or { })
-    );
+    // crossLevelsSetBy parent ((parent.forNearestChildren or { }).unsafeCrossChildReferences or { });
 
   # The fields a configuration of class `class` inherits from `parent`
   # (`inheritedFrom`), with the additions for the nearest children of
@@ -1026,10 +1031,11 @@ let
   #
   # `crossChildLevel` is the full manifest of the level whose children
   # this configuration may read (`unsafeCrossChildReferences`), null
-  # where none set it for the class. A setting through
-  # `forDirectChildren` beats one through `forNearestChildren`, which
-  # beats one through `forChildren`. A setting through
-  # `forNearestChildren` connects here whether or not it wins.
+  # where none set it for the class or the setting that wins is false.
+  # A setting through `forDirectChildren` beats one through
+  # `forNearestChildren`, which beats one through `forChildren`, and a
+  # false wins as a true does. A setting through `forNearestChildren`
+  # connects here whether or not it wins.
   connectNearest =
     class: parent:
     let
@@ -1045,11 +1051,14 @@ let
           direct = true;
         }
       ) ((directGiven.extraDefaultModuleImports or { }).${class} or [ ]);
+      directCross = crossLevelsSetBy directParent (directGiven.unsafeCrossChildReferences or { });
       crossLevel =
-        if ((directGiven.unsafeCrossChildReferences or { }).${class} or false) == true then
-          directParent
+        if directCross ? ${class} then
+          directCross.${class}
+        else if inherited.nearestCrossPending ? ${class} then
+          inherited.nearestCrossPending.${class}
         else
-          inherited.nearestCrossPending.${class} or (inherited.crossChildFrom.${class} or null);
+          inherited.crossChildFrom.${class} or null;
     in
     if class == null then
       inherited
