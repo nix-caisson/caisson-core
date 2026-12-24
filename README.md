@@ -139,8 +139,8 @@ core.mkLib {
                                       # lib.caisson-core.mkLibOverlay
   libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.my-overlay ];
                                       # selection for this library, given
-                                      # the core lib; defaults to every
-                                      # project and local registration
+                                      # the core lib; defaults to the
+                                      # entries named default
   extraLibOverlayImports = lib: [ ];  # entries added to that selection
   pkgOverlays = lib: { };             # named package overlay registrations,
                                       # given the bootstrap lib; an entry is
