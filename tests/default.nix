@@ -1363,6 +1363,34 @@ let
       in
       throws (composed.caisson-core.mkModules ./fixtures/modules-dir-empty-entry);
 
+    # A function whose first argument requires an attribute the closure
+    # attrset does not hold is refused with a message, which a caller
+    # can catch, for a module, a lib overlay and a package overlay. A
+    # function that takes the closure attrset is applied to it.
+    closureLayerRequiresOnlyTheClosureAttrset =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+        };
+        module = composed.caisson-core.mkModule "nixos" ./fixtures/module-without-closure;
+        closed = composed.caisson-core.mkModule "nixos" (
+          {
+            closure-lib,
+            optional ? null,
+            ...
+          }:
+          {
+            config.origin = "closed";
+          }
+        );
+      in
+      throws (builtins.head module.imports)
+      && throws (composed.caisson-core.mkModule "nixos" ({ config, ... }: { }))
+      && throws (composed.caisson-core.mkLibOverlay ({ final, ... }: { overlay = _: _: { }; }))
+      && throws (composed.caisson-core.mkPkgOverlay ({ pkgs, ... }: { overlay = _: _: { }; }))
+      && closed.config.origin == "closed"
+      && (composed.caisson-core.mkPkgOverlay ({ closure-lib, ... }: { overlay = _: _: { }; })) ? overlay;
+
     readersMkLibOverlaysReadsEntries =
       let
         composed = mkLibAll {
