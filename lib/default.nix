@@ -63,10 +63,44 @@ let
     else
       e;
 
+  # Whether two entries under one key are the same entry: the same
+  # overlay value, the same origin, and imports under the same keys.
+  # Nix compares two attribute sets as equal when each attribute holds
+  # one and the same value, functions included, and `intersectAttrs`
+  # and `//` keep the value of an attribute they copy. So an entry
+  # reached again through another path, or rebuilt with `//` around
+  # its overlay, compares as the same. Two entries that this does not
+  # find the same are walked as different entries, which costs a walk
+  # and changes no result.
+  overlayOf = builtins.intersectAttrs { overlay = null; };
+  sameEntry =
+    a: b:
+    overlayOf a == overlayOf b
+    && (a.origin or null) == (b.origin or null)
+    &&
+      builtins.map (i: (validateEntry i).key or null) (a.imports or [ ])
+      == builtins.map (i: (validateEntry i).key or null) (b.imports or [ ]);
+
   # Depth-first, post-order walk producing:
   #   winners: key -> entry (last occurrence)
   #   order:   list of keys (first-occurrence order)
   #   tail:    list of anonymous entries (consumer-list order)
+  #
+  # Walking an entry again sets the entries beneath it as winners
+  # again, and places no key. When no key has changed its winner
+  # since the entry was last walked, walking it again changes
+  # nothing, and the walk skips it. `changes` counts the times a key
+  # took a winner that is not the same entry as the one before it,
+  # and `walkedAt` holds, by key, the count when that key's entry was
+  # last walked. A key reached again with the same entry, and with
+  # the count unchanged since, is skipped, so a shared import is
+  # walked once however many paths reach it.
+  #
+  # A walk that skipped an import because its key was on the path may
+  # walk that import where the entry is reached off the path, so such
+  # a walk is never skipped: `cuts` counts the imports skipped for
+  # being on the path, and a walk that skipped one records null in
+  # `walkedAt`.
   walk =
     entries:
     let
@@ -76,6 +110,11 @@ let
           e = validateEntry raw;
           k = e.key or null;
           onPath = k != null && builtins.elem k stack;
+          unchanged =
+            k != null
+            && state.winners ? ${k}
+            && state.walkedAt.${k} == state.changes
+            && sameEntry e state.winners.${k};
           stack' = if k == null then stack else stack ++ [ k ];
           walkImport =
             s: rawImport:
@@ -89,6 +128,8 @@ let
           afterImports = builtins.foldl' walkImport state (e.imports or [ ]);
         in
         if onPath then
+          state // { cuts = state.cuts + 1; }
+        else if unchanged then
           state
         else if k == null then
           afterImports // { tail = afterImports.tail ++ [ e ]; }
@@ -105,20 +146,40 @@ let
             you mean under that key.
           ''
         else
+          let
+            placed = builtins.hasAttr k afterImports.winners;
+            changes =
+              if placed && !(sameEntry e afterImports.winners.${k}) then
+                afterImports.changes + 1
+              else
+                afterImports.changes;
+          in
           afterImports
           // {
             winners = afterImports.winners // {
               ${k} = e;
             };
-            order =
-              if builtins.hasAttr k afterImports.winners then afterImports.order else afterImports.order ++ [ k ];
+            order = if placed then afterImports.order else afterImports.order ++ [ k ];
+            inherit changes;
+            walkedAt = afterImports.walkedAt // {
+              ${k} = if afterImports.cuts == state.cuts then changes else null;
+            };
           };
     in
-    builtins.foldl' (s: e: goEntry s [ ] e) {
-      winners = { };
-      order = [ ];
-      tail = [ ];
-    } entries;
+    builtins.removeAttrs
+      (builtins.foldl' (s: e: goEntry s [ ] e) {
+        winners = { };
+        order = [ ];
+        tail = [ ];
+        changes = 0;
+        cuts = 0;
+        walkedAt = { };
+      } entries)
+      [
+        "changes"
+        "cuts"
+        "walkedAt"
+      ];
 
   # The overlay fold, keeping each layer beside the lib: `layers` holds,
   # per entry in application order, the entry, the attrset its overlay
