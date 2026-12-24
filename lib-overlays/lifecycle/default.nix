@@ -252,6 +252,59 @@ let
 
   mkExtendedLib = overlays: (composeRegistered { } overlays).lib;
 
+  # Apply `function`, the function a registered file or value is, to
+  # `closure`, the closure attrset of its kind. A function whose first
+  # argument requires an attribute the closure attrset does not hold
+  # is refused with a message that names the attributes, the file in
+  # `provenance`, and the closure attrset in `pattern`. Nix reports
+  # the missing argument of a call by itself, but `nix eval` and
+  # `nix build` report a flake output that fails this way as an
+  # attribute the flake does not provide, without the message. A module
+  # written without the closure layer (`{ config, lib, ... }: { … }`)
+  # fails this way.
+  applyToClosure =
+    {
+      # "module", "lib overlay" or "package overlay".
+      kind,
+      # The closure attrset as a pattern, for the message.
+      pattern,
+      # The first line of the message, naming the file, or "".
+      provenance,
+      # What the function returns after the closure attrset, for the
+      # message.
+      returns,
+      closure,
+    }:
+    function:
+    let
+      args = builtins.functionArgs function;
+      # The attributes the first argument requires: those it names
+      # without a default.
+      missing = builtins.filter (name: !args.${name} && !(closure ? ${name})) (builtins.attrNames args);
+      count = builtins.length missing;
+      quoted = builtins.map (name: "`${name}`") missing;
+      listed =
+        if count == 1 then
+          builtins.head quoted
+        else
+          builtins.concatStringsSep ", " (builtins.genList (i: builtins.elemAt quoted i) (count - 1))
+          + " and "
+          + builtins.elemAt quoted (count - 1);
+    in
+    if missing == [ ] then
+      function closure
+    else
+      builtins.throw ''
+        ${provenance}A ${kind} is a function of the closure attrset
+        (`${pattern}`) that returns ${returns}. The first argument of this
+        ${kind} requires ${listed}, which the closure attrset does not hold.${
+          if kind == "module" then
+            "\nA module that takes ${listed} is the function the closure attrset returns:\n`{ closure-lib, ... }: { config, lib, ... }: { … }`."
+          else
+            ""
+        }
+      '';
+
   # Build a composition-bound mkLibOverlay: everything passed to it
   # takes the closure attrset,
   # `{ closure-lib, mkLibOverlay, mkModule, ... }:`, as its
@@ -283,7 +336,13 @@ let
             reified = if requiresImport then builtins.import freeformOverlay else freeformOverlay;
             applied =
               if builtins.isFunction reified then
-                reified ({ inherit mkLibOverlay; } // extraOverlayClosure)
+                applyToClosure {
+                  kind = "lib overlay";
+                  pattern = "{ closure-lib, mkLibOverlay, mkModule, ... }";
+                  inherit provenance;
+                  returns = "an `{ imports ? [ ], overlay }` attrset";
+                  closure = { inherit mkLibOverlay; } // extraOverlayClosure;
+                } reified
               else
                 builtins.throw ''
                   ${provenance}mkLibOverlay expects a function taking the closure attrset
@@ -343,10 +402,16 @@ let
           reified = if requiresImport then builtins.import freeformOverlay else freeformOverlay;
           applied =
             if builtins.isFunction reified then
-              reified {
-                closure-lib = finalLib;
-                inherit mkPkgOverlay;
-              }
+              applyToClosure {
+                kind = "package overlay";
+                pattern = "{ closure-lib, mkPkgOverlay, ... }";
+                inherit provenance;
+                returns = "an `{ imports ? [ ], overlay }` attrset";
+                closure = {
+                  closure-lib = finalLib;
+                  inherit mkPkgOverlay;
+                };
+              } reified
             else
               builtins.throw ''
                 ${provenance}mkPkgOverlay expects a function taking the closure attrset
@@ -1725,7 +1790,17 @@ let
             applyClosure =
               m:
               if builtins.isFunction m then
-                m closureArgs
+                applyToClosure {
+                  kind = "module";
+                  pattern = "{ closure-lib, mkModule, ... }";
+                  provenance =
+                    if requiresImport then
+                      "In module of class `${moduleClass}` imported from `${builtins.toString freeformModule}`.\n"
+                    else
+                      "In module of class `${moduleClass}`.\n";
+                  returns = "the module";
+                  closure = closureArgs;
+                } m
               else
                 builtins.throw ''
                   mkModule (class `${moduleClass}`) expects a module function taking the
