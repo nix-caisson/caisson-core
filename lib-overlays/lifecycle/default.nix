@@ -2094,13 +2094,29 @@ let
         #
         # A project with no such manifest is read as an attribute set
         # that holds `libOverlays`, `pkgOverlays` and `modules` itself.
+        # A project with none of them is refused, since it would
+        # contribute nothing.
         contributionOf =
           projectName:
           let
             project = projects.${projectName};
             manifest = manifestOf project;
           in
-          if manifest != null && (manifest.outputs or { }) ? exports then manifest.outputs.exports else project;
+          if manifest != null && (manifest.outputs or { }) ? exports then
+            manifest.outputs.exports
+          else if
+            builtins.isAttrs project
+            && (project ? libOverlays || project ? pkgOverlays || project ? modules)
+          then
+            project
+          else
+            builtins.throw ''
+              mkLib: the project `${projectName}` carries no caisson manifest that exports
+              entries, and none of `libOverlays`, `pkgOverlays` and `modules`, so it would
+              contribute nothing. A source tree that a pin tool fetched, such as a pin that
+              `pins.npins` reads, is the project once its default.nix is imported:
+              `${projectName} = import dependencies.${projectName};`.
+            '';
 
         # What consumed projects contribute to an overlay registry, for
         # the lib overlays and the package overlays alike: each entry

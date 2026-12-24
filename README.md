@@ -458,7 +458,9 @@ A project with no manifest is an attribute set with `libOverlays`,
 class-keyed `modules` and `pkgOverlays` dictionaries itself. Its
 entries join the registered dictionaries under `<project>/<name>`, so
 the selections keep per-item choice and a local registration
-wins a name collision.
+wins a name collision. A project with neither a manifest that exports
+entries nor any of these dictionaries is refused, with a message that
+names the project.
 
 What the function returns for a project depends on the pin reader of
 the caisson framework that produced `dependencies`:
@@ -472,7 +474,9 @@ the caisson framework that produced `dependencies`:
 - `pins.npins` hands over each pin as the source tree npins fetched,
   `{ outPath; pin; }`, which carries no manifest. The project is the
   value of the `default.nix` at its root, which for a caisson project
-  is its caisson top, the outermost configuration of the project.
+  is its caisson top, the outermost configuration of the project. The
+  tree selected without the import is refused, since it would
+  contribute nothing.
 
 ```nix
 # pins.flake or pins.flake-compat
