@@ -634,7 +634,8 @@ let
   # read. A given value is passed on without being evaluated. The
   # evaluation reads `needed` from the manifest it returns, so each
   # level of `needed` is read only when the args at that level are,
-  # and the names at a level must not depend on the args beneath it.
+  # and the names at a level must not depend on the args below that
+  # level.
   # Where `needed` declares args beneath a name, the value given there
   # must be an attribute set, or the args there fail with an error that
   # names the path.
@@ -776,7 +777,7 @@ let
     indexed.events;
 
   # The history of a manifest whose own history up to its children is
-  # `prefix`, with what each child beneath it adds: a child's history
+  # `prefix`, with what each of its children adds: a child's history
   # begins with the history of its parent, `prefix` itself, so each
   # child adds what follows that.
   historyWithChildren =
@@ -825,14 +826,14 @@ let
 
   # What a manifest beneath `parent` inherits from it: the fields
   # above, with the default selections extended by what `parent`
-  # adds for the configurations beneath it (`forChildren`). An
+  # adds for the configurations nested in `parent` (`forChildren`). An
   # addition is placed after those from above. A `defaultPkgs` that `parent`
-  # gives for the configurations beneath it replaces the selection in
-  # force at `parent`, and the selection a configuration beneath
+  # gives for its descendants replaces the selection in
+  # force at `parent`, and the selection a descendant of `parent`
   # records for itself replaces that in turn. Every level on the way down
-  # extends them in turn, so what a level gives is inherited by the
-  # configurations beneath it, nested ones included, until a level
-  # between replaces it.
+  # extends them in turn, so what a configuration gives is inherited by
+  # its children and by the configurations nested deeper, until a
+  # configuration between them replaces it.
   #
   # Each default selection is a record, `{ select; file; level; }`:
   # `select` the selection, `file` the file that gave it, as the
@@ -845,7 +846,7 @@ let
   # and a configuration of their class adds them to its own default
   # (`connectNearest`). The entries a configuration added that way
   # carry `nearest = true`, and this function leaves them out of what
-  # the configurations beneath it inherit. So does it leave out the
+  # the descendants of that configuration inherit. So does it leave out the
   # entries a configuration received from its parent's
   # `forDirectChildren`, which carry `direct = true`.
   #
@@ -889,7 +890,7 @@ let
           defaultPkgs =
             if (given.defaultPkgs or null) != null then given.defaultPkgs else parent.defaultPkgs or null;
           # The systems in force beneath `parent`: the list `parent`
-          # states for the configurations beneath it, else the list
+          # states for its descendants, else the list
           # in force at `parent`. A stated list is taken from the
           # systems in force where `parent` is declared, which for a
           # configuration evaluated at a system is the list above
@@ -911,7 +912,7 @@ let
                 caisson-core: the ${parent.type or "unknown"} configuration ${
                   if parent ? name then "`${parent.name}`" else "at the top"
                 } states the systems ${builtins.concatStringsSep ", " stated} for the
-                configurations beneath it (`forChildren.systems`), and ${builtins.concatStringsSep ", " outside}
+                configurations nested in it (`forChildren.systems`), and ${builtins.concatStringsSep ", " outside}
                 ${if builtins.length outside == 1 then "is" else "are"} not among the systems in force where it is declared (${
                   if allowed == [ ] then "none" else builtins.concatStringsSep ", " allowed
                 }).
@@ -997,7 +998,8 @@ let
   # that class that reached it placed after the default of that class
   # it inherits, and the additions its parent gives its direct children
   # of that class (`forDirectChildren`) after those. They connect
-  # there, and the configurations beneath it do not inherit them.
+  # there, and the descendants of the configuration do not inherit
+  # them.
   #
   # A system between a parent and the configurations it evaluates per
   # system is no level of its own: `directParent` names the parent the
@@ -1095,7 +1097,7 @@ let
   # name). `record` is plain data the integration adds to the manifest.
   #
   # `evaluate` may also return `forChildren`, what the evaluation
-  # gives the configurations beneath it: `extraDefaultModuleImports`,
+  # gives its descendants: `extraDefaultModuleImports`,
   # by class a list of default selections, each `{ select; file; }`,
   # `select` a function of a lib returning registered modules and
   # `file` the file that gave it, which are added to the default
@@ -1103,9 +1105,10 @@ let
   # package set in force beneath, null when the evaluation makes none;
   # and `systems`, the list of systems in force beneath, null when the
   # evaluation states none. They are read from the childless view.
-  # The configurations beneath inherit them, nested ones included.
-  # Each may replace the package set and the systems for itself and
-  # what is beneath it, and each may add to the default selections.
+  # The children of the evaluation inherit them, and so do the
+  # configurations nested deeper. Each descendant may replace the
+  # package set and the systems for itself and its descendants, and
+  # each may add to the default selections.
   # The evaluation that gives them does not inherit them. The
   # manifest of an evaluation holds the default selections in force
   # at it as `defaultModuleImports`, each with the name path of the
@@ -1114,7 +1117,7 @@ let
   # `class` is the module class of the evaluation, null for an
   # evaluation that has none. It is recorded on the manifest. `evaluate`
   # may also return `forNearestChildren`, what the evaluation gives the
-  # nearest configurations of a class beneath it:
+  # nearest descendants of a class:
   # `extraDefaultModuleImports`, by class a list of default selections
   # of the same shape as those of `forChildren`. It is read from the
   # childless view. An addition for class C passes through the
@@ -1129,7 +1132,7 @@ let
   #
   # `evaluate` may also return `forDirectChildren`, with the same
   # per-class `extraDefaultModuleImports`, for the configurations of
-  # the class declared directly beneath it (`connectNearest`). Each of
+  # the class among its direct children (`connectNearest`). Each of
   # the three may hold `unsafeCrossChildReferences`, by class a
   # boolean: the configurations of the class it reaches read the full
   # evaluation of this one as `crossChildLevel`.
@@ -1167,8 +1170,8 @@ let
   # The evaluation has a childless view and a full view. Each is a
   # manifest, and each runs on the lib of the declaration rebuilt
   # with that manifest as `evalManifest`. The childless view is the
-  # evaluation without the configurations declared beneath it, and it
-  # is what those configurations are finalized against: the full
+  # evaluation without its child configurations, and it is what the
+  # children are finalized against: the full
   # manifest carries it as `childlessManifest`, and `evaluate` hands it
   # to `finalizeChild` as the parent of each child. The full view is
   # the manifest returned, and its `children` are read from the full
@@ -1191,10 +1194,11 @@ let
   # the configurations that are evaluated once for every system,
   # which stay under `children.<integration>`.
   #
-  # Where a configuration that is evaluated per system is declared
-  # inside another, the system of its parent is the default: a home
-  # inside a machine evaluated for x86_64-linux is evaluated for
-  # x86_64-linux, unless the machine says otherwise. A parent says
+  # Where a configuration that is evaluated per system is nested in
+  # another per-system configuration, the system of its parent is the
+  # default. A home-manager configuration nested in a NixOS
+  # configuration evaluated for x86_64-linux is evaluated for
+  # x86_64-linux, unless the NixOS configuration says otherwise. A parent says
   # otherwise by returning `forChildren.systems`, the systems its
   # per-system children are evaluated for, taken from the systems
   # allowed where that parent is declared.
@@ -1409,8 +1413,8 @@ let
             })
             // {
               inherit system;
-              # What is declared inside this evaluation is evaluated
-              # for its system only, unless it returns another list
+              # The children of this evaluation are evaluated for its
+              # system only, unless it returns another list
               # (`forChildren.systems`).
               systems = [ system ];
             }
@@ -2216,7 +2220,7 @@ let
             '';
         # The configurations of this tree, keyed by module class then
         # name (`configs/<class>/<name>` on disk): the modules a top
-        # evaluates and a configuration evaluates beneath itself,
+        # evaluates and the child configurations a configuration evaluates,
         # referenced by name rather than by path. Local registrations
         # only; consumed projects contribute none.
         configs =
@@ -2478,8 +2482,8 @@ let
         #     is the lib mkLib returns.
         #
         # The core, bootstrap and registered manifests are childless:
-        # they are records of a lib before everything beneath it
-        # exists. The full
+        # they are records of a lib before the configurations
+        # evaluated on that lib exist. The full
         # lib is the full lib of a root declaration, so it is not
         # childless and its chain is empty: no parent, no ancestors,
         # nothing consumed and no children; the package configs it
@@ -2546,8 +2550,9 @@ let
         # manifest. The `pkgSets` function receives the registered lib,
         # and each config it declares is a function of `{ name, parent }`
         # that an integration's `mkConfiguration` returned, called here
-        # with the name it is declared under and the registered manifest
-        # as its parent. That manifest lacks
+        # with its attribute name in `pkgSets` (`stable` for
+        # `pkgSets.stable`) and with the registered manifest as its
+        # parent. That manifest lacks
         # `pkgSets`, so the full manifest lists them without containing
         # itself.
         pkgSets =

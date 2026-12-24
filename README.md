@@ -180,7 +180,7 @@ The rest of this section is reference, one topic per heading:
 - the tree of configurations: [Configurations](#configurations),
   [Evaluating a configuration with and without its children](#evaluating-a-configuration-with-and-without-its-children),
   [Configurations evaluated per system](#configurations-evaluated-per-system),
-  [What an evaluation gives the configurations inside it](#what-an-evaluation-gives-the-configurations-inside-it),
+  [What an evaluation gives its descendants](#what-an-evaluation-gives-its-descendants),
   [Telling names apart](#telling-names-apart-elide),
   [Finding a manifest](#finding-a-manifest-manifestof).
 
@@ -525,8 +525,9 @@ registry entry, which is an overlay imported by value and not
 registered. A keyless entry gets a synthesized `keyless/<n>` key.
 
 **`pkgSets`** entries are configurations (see Configurations below).
-`mkLib` finalizes each with the name it is declared under and the
-registered manifest as its parent, so anything else declared there is
+`mkLib` finalizes each entry with its attribute name in `pkgSets`
+(`stable` for `pkgSets.stable`) as `name` and with the registered
+manifest as its parent, so anything else declared there is
 refused where it is declared. The registered manifest lacks `pkgSets`,
 so the full manifest lists the configs without containing itself.
 caisson-core interprets nothing in them beyond the manifest shape.
@@ -599,7 +600,7 @@ returns one:
 | Argument | Meaning |
 | --- | --- |
 | `type` | the name of the integration |
-| `evaluate` | the call of the evaluator. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns `value`, `outputs` and `children`, the finalized configurations declared inside it by integration and then name |
+| `evaluate` | the call of the evaluator. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns `value`, `outputs` and `children`, the finalized child configurations of this configuration by integration and then name |
 | `record` | plain data the integration adds to the manifest. It may not name a field `mkConfiguration` writes |
 | `perSystem` | whether the configuration is evaluated once per system (below) |
 
@@ -624,8 +625,8 @@ separately, without them. Each evaluation has its manifest, and each
 runs on the declaring lib rebuilt with that manifest as
 `evalManifest`.
 
-- The **full evaluation** includes the configurations declared inside
-  it. Its manifest is the one `mkConfiguration` returns, and it
+- The **full evaluation** includes the child configurations that the
+  configuration declares. Its manifest is the one `mkConfiguration` returns, and it
   carries the other as `childlessManifest`.
 - The **childless evaluation** (`childless = true`, no `children`)
   leaves them out. It is what the children are built against, so what
@@ -676,27 +677,28 @@ In the tree the system sits above the name:
 Which systems a per-system configuration is evaluated for depends on
 where it is declared:
 
-- Declared at the top, or inside a configuration evaluated once: the
-  systems that configuration passes on, which start as the `systems`
-  of `mkLib`.
-- Declared inside another per-system configuration: the system of its
-  parent, by default. A home declared inside a machine has, by
-  default, one evaluation per evaluation of the machine, for the same
-  system. The manifest of each machine evaluation holds that one
-  system as `systems`.
+- Declared by the caisson top, or by a configuration evaluated once:
+  the systems that the declaring configuration passes on, which start
+  as the `systems` of `mkLib`.
+- Nested in another per-system configuration: the system of its
+  parent, by default. A home-manager configuration nested in a NixOS
+  configuration has, by default, one evaluation per evaluation of the
+  NixOS configuration, for the same system. The manifest of each
+  evaluation of the NixOS configuration holds that system as
+  `systems`.
 - A parent changes what its children get by returning
   `forChildren.systems` (next section).
 
-### What an evaluation gives the configurations inside it
+### What an evaluation gives its descendants
 
 `evaluate` may return `forChildren` beside `value`, `outputs` and
 `children`. It is read from the childless evaluation and recorded on
 the manifest as `forChildren`.
 
-| Field | What it gives the configurations inside |
+| Field | What it gives the descendants |
 | --- | --- |
-| `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection of that class, those from the top first |
-| `defaultPkgs` | a selection of the package set for the configurations inside, in place of the selection the evaluation runs on. Null when it makes none |
+| `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection of that class, those from the caisson top first |
+| `defaultPkgs` | a selection of the package set for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
 | `systems` | the systems its per-system children are evaluated for. Null when it states none |
 
 How they are inherited:
@@ -705,8 +707,9 @@ How they are inherited:
   `modules`, the selections added above it as `defaultModuleImports`,
   and the package set selection as `defaultPkgs`.
 - Every level on the way down extends or replaces them in turn. So
-  what a level gives is inherited by the configurations inside it,
-  nested ones included, until a level between replaces it.
+  what a configuration gives is inherited by its children and by the
+  configurations nested deeper, until a configuration between them
+  replaces it.
 - The level that gives them does not inherit them, and neither do the
   configurations beside it.
 - An integration can also record a package set selection for a
@@ -739,15 +742,18 @@ beneath the evaluation:
   additions that reach the same configuration are in tree order, those
   from the top first.
 - The configurations beneath that configuration do not inherit it. A
-  configuration of class C passes on its own additions for C, which
-  connect at the next configurations of class C beneath it.
+  configuration of class C passes on its additions for C, which
+  connect at the next configurations of class C nested in that
+  configuration.
 - The additions on their way down are carried on each manifest as
   `nearestPending`, by class.
 
-A level adds a module this way when the configurations directly
-beneath it live on what it describes, such as the deployment of a
-colmena node or the disk layout of a machine. A NixOS configuration
-declared inside such a machine does not get it.
+A configuration adds a module this way when its direct children run
+on what the configuration describes, such as the deployment
+of a colmena node or the disk layout of a machine. Take a
+configuration that describes a machine and adds a module for the
+NixOS configuration of that machine. A NixOS configuration nested in
+the NixOS configuration of the machine does not get the module.
 
 ### What an evaluation gives its direct children
 
@@ -779,7 +785,8 @@ additions: `forChildren` every configuration of the class beneath,
 children.
 
 - The view ends at the level that set it: the configuration reaches
-  the level's children of every integration and what is beneath them,
+  the level's children of every integration and the configurations
+  nested in those children,
   and nothing beside or above the level.
 - When several settings reach a configuration, `forDirectChildren`
   beats `forNearestChildren`, which beats `forChildren`, and within one

@@ -1918,8 +1918,8 @@ let
     # `pkgSets` is applied to the registered lib, the bootstrap lib with
     # `modules`, `configs` and `pkgOverlays` grafted on, since a package
     # config selects from those registries. Each entry, a function of
-    # `{ name, parent }`, is called with the name it is declared under and the
-    # registered manifest as its parent, then recorded in the full
+    # `{ name, parent }`, is called with its attribute name in `pkgSets`
+    # and with the registered manifest as its parent, then recorded in the full
     # manifest with a registry event per config in the full stage. The
     # registered manifest is childless and lacks `pkgSets`, so the full
     # manifest lists the configs without containing itself.
@@ -2219,12 +2219,12 @@ let
     # evaluation for every system in force where it is declared, and
     # finalizing it gives those evaluations by system: as many as
     # there are systems, also for a single system. Each evaluation
-    # carries the name it is declared under and its system, and its
-    # parent is the system, which sits beneath the parent that
-    # declares the configuration. The system above an evaluation holds
-    # every system the configuration is evaluated for, and the
-    # evaluation holds its one system, the default for what is
-    # declared inside it.
+    # carries its attribute name in the parent and its system. The
+    # parent of each evaluation is the system, and the system is a
+    # child of the configuration that declares the per-system
+    # configuration. The system above an evaluation holds every system
+    # the configuration is evaluated for. The evaluation holds its
+    # system, which is the default for the children of the evaluation.
     lifecyclePerSystemConfigurationIsAnEvaluationPerSystem =
       let
         composedWith =
@@ -2332,14 +2332,14 @@ let
                 (declaration "laptop-a")
                 (declaration "laptop-b")
               ];
-              children.home.chris = stubIntegration "home" lib (_lib: {
-                events = [ (declaration "chris") ];
+              children.home.alice = stubIntegration "home" lib (_lib: {
+                events = [ (declaration "alice") ];
               });
             });
           })
         );
         laptop = top.children.system.x86_64-linux.children.machine.laptop;
-        chris = laptop.children.home.chris;
+        alice = laptop.children.home.alice;
         identity = event: {
           inherit (event)
             manifest
@@ -2361,10 +2361,10 @@ let
             name = "laptop";
           }
         ];
-        chrisPath = laptopPath ++ [
+        alicePath = laptopPath ++ [
           {
             type = "home";
-            name = "chris";
+            name = "alice";
           }
         ];
         topEvents = [
@@ -2392,24 +2392,24 @@ let
             key = "laptop-b";
           }
         ];
-        chrisEvents = [
+        aliceEvents = [
           {
-            manifest = chrisPath;
+            manifest = alicePath;
             type = "home";
             operation = "declaration";
             index = 0;
-            key = "chris";
+            key = "alice";
           }
         ];
       in
       identities top.childlessManifest.history == libHistory ++ topEvents
       && identities laptop.childlessManifest.history == libHistory ++ topEvents ++ laptopEvents
-      && identities chris.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && identities laptop.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && identities top.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && (builtins.elemAt chris.history (builtins.length chris.history - 1)).origin == {
+      && identities alice.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && identities laptop.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && identities top.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && (builtins.elemAt alice.history (builtins.length alice.history - 1)).origin == {
         project = "probe-project";
-        file = "chris.nix";
+        file = "alice.nix";
       };
 
     # Where a configuration that is evaluated per system is declared
@@ -2519,8 +2519,8 @@ let
     # under it. A configuration declared beneath an evaluation has a
     # system above it in turn, so a system appears on a path as often
     # as a per-system configuration does. Here `alpha` states both
-    # systems for what is beneath it, so its `image` is evaluated at
-    # each.
+    # systems for its children, so its `image` is evaluated for each
+    # system.
     lifecycleParentHoldsEvaluationsUnderTheirSystem =
       let
         composed = core.mkLib {
@@ -2602,8 +2602,8 @@ let
       ];
 
     # The selection of a package set that a configuration records is
-    # in force beneath it, through levels that record none and through
-    # a system, until a configuration beneath records another. It is
+    # in force for its descendants, through levels that record none and
+    # through a system, until a descendant records another. It is
     # absent above and beside the configuration that records it.
     lifecycleARecordedPkgSetSelectionIsInForceBeneath =
       let
@@ -2691,7 +2691,7 @@ let
 
     # What an evaluation adds to the default selection of a class
     # (`forChildren.extraDefaultModuleImports`) is in the default of
-    # that class for the configurations beneath it, at any depth and
+    # that class for the descendants of the evaluation, at any depth and
     # through a system. It reaches nothing at the evaluation itself or
     # beside it. What a level beneath adds comes after what the levels
     # above added. Each entry carries the file the level gave and the
@@ -2766,8 +2766,8 @@ let
     # the evaluation, after the additions for all children. The
     # configurations beneath those do not inherit it. The additions
     # that reach a configuration are in tree order. A configuration of
-    # the class gives its own additions to the nearest configurations of
-    # the class beneath it. Each entry carries its file, its level and
+    # the class gives its additions to its nearest descendants of the
+    # class. Each entry carries its file, its level and
     # `nearest = true`.
     lifecycleNearestAdditionsConnectOnce =
       let
@@ -3023,7 +3023,7 @@ let
       && given.discoverArgs { system = "x86_64-linux"; } == "member under lib for x86_64-linux";
 
     # What a level gives its direct children (`forDirectChildren`)
-    # reaches the children of the class directly beneath it, a child
+    # reaches its direct children of the class, a child
     # evaluated per system included, after the inherited defaults and
     # the nearest additions, and marked `direct = true`. It does not
     # pass through a configuration of another class, and the
@@ -3227,20 +3227,20 @@ let
       && core.elide [
         [
           (nixos "nas")
-          (home "chris")
+          (home "alice")
         ]
         [
           (segment "colmena" "nas")
-          (home "chris")
+          (home "alice")
         ]
       ] == [
         [
           "nixos/nas"
-          "chris"
+          "alice"
         ]
         [
           "colmena/nas"
-          "chris"
+          "alice"
         ]
       ]
       # A fork inside a branch is kept beside the fork above it.
