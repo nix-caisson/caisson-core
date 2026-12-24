@@ -216,8 +216,8 @@ A `libOverlays` registration makes its entries with
 the registry of the manifest, as
 `lib.caisson-core.libManifest.libOverlays.<name>`.
 
-Two registry names carry meaning, for the composition and for every
-project it lists in `projects` alike:
+The registry names `core` and `default` carry meaning, for the
+composition and for every project it lists in `projects` alike:
 
 - The entry named `core` (`core`, `<project>/core`) composes whatever
   the selection, after caisson-core's entries.

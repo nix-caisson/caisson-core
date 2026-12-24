@@ -2327,9 +2327,9 @@ let
 
         # The selection: caisson-core's entries are always composed and
         # first, then the entries named `core`, then what
-        # `libOverlayImports` selects, given the core lib. Two registry
-        # names carry meaning, for this composition and for every
-        # project it lists alike: the entry named `core` (`core`,
+        # `libOverlayImports` selects, given the core lib. The registry
+        # names `core` and `default` carry meaning, for this composition
+        # and for every project it lists alike: the entry named `core` (`core`,
         # `<project>/core`) is composed whatever the selection, and the
         # entry named `default` (`default`, `<project>/default`) is the
         # default selection. Every other entry is composed when a
@@ -2362,7 +2362,7 @@ let
         #
         # Each entry of `core` and `default` is `{ key; level; file; }`:
         # its registry key, the level that added it, null for a
-        # registry entry as in a module selection's default, and the
+        # registry entry as in the default of a module selection, and the
         # file it was built from, null where it was built from a value.
         libOverlaySelectionRecord =
           let
