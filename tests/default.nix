@@ -4216,17 +4216,21 @@ let
       composed.fromTheProject
       && composed.caisson-core.libManifest.modules.nixos."dep/service".config.origin == "project";
 
-    # The source tree itself, selected without importing it, carries
-    # no manifest and none of the registries, and contributes nothing.
-    lifecycleProjectsSourceTreeAloneContributesNothing =
+    # The source tree, selected without importing it, carries no
+    # manifest and none of the registries. It is refused, as is an empty
+    # attribute set. A project that holds only `pkgOverlays` is read.
+    lifecycleProjectsSourceTreeAloneIsRefused =
       let
-        manifest =
+        libManifestOf =
+          project:
           (core.mkLib {
             dependencies.dep = projectTree;
-            projects = dependencies: { inherit (dependencies) dep; };
+            projects = _dependencies: { dep = project; };
           }).caisson-core.libManifest;
       in
-      !(manifest.modules ? nixos) && !(manifest.libOverlays ? "dep/default");
+      throws (libManifestOf projectTree).libOverlays
+      && throws (libManifestOf { }).libOverlays
+      && !((libManifestOf { pkgOverlays = { }; }).libOverlays ? "dep/default");
 
     # caisson-core composes itself: the entries that make the
     # top-level value are those mkLib composes into a consumer, so
