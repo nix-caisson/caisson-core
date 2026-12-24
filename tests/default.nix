@@ -2518,6 +2518,36 @@ let
         "riscv64-linux"
       ];
 
+    # A configuration inherits `defaultEcosystemSrc` and the names of
+    # the dependencies it selects, so a configuration nested at any
+    # depth, an evaluation per system included, names the dependency a
+    # default ecosystem source came from as the lib does.
+    lifecycleDefaultEcosystemSrcNamesAreInForceBeneath =
+      let
+        composed = core.mkLib {
+          dependencies = {
+            first.outPath = "/probe-first";
+          };
+          systems = [ "x86_64-linux" ];
+          defaultEcosystemSrc = dependencies: {
+            picked = dependencies.first;
+          };
+        };
+        top = composed.caisson-core.finalizeTop (
+          stubIntegration "holder" composed (lib: {
+            children.stub.inner = stubIntegration "stub" lib (lib: {
+              children.machine.box = perSystemStubIntegration "machine" lib (lib: {
+                marker = lib.caisson-core.evalManifest.defaultEcosystemSrcNames;
+              });
+            });
+          })
+        );
+        inner = top.children.stub.inner;
+      in
+      top.defaultEcosystemSrcNames == { picked = "first"; }
+      && inner.defaultEcosystemSrcNames == { picked = "first"; }
+      && inner.children.system.x86_64-linux.children.machine.box.outputs.marker == { picked = "first"; };
+
     # No system in force is no evaluation: a configuration declared in
     # a composition that declares no systems, or an empty list,
     # finalizes to no evaluations, and nothing is refused.
