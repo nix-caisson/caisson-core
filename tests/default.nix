@@ -4216,9 +4216,9 @@ let
       composed.fromTheProject
       && composed.caisson-core.libManifest.modules.nixos."dep/service".config.origin == "project";
 
-    # The source tree itself, selected without importing it, carries
-    # no manifest and none of the registries, and is refused, while a
-    # project that holds only one of the registries is read.
+    # The source tree, selected without importing it, carries no
+    # manifest and none of the registries. It is refused, as is an empty
+    # attribute set. A project that holds only `pkgOverlays` is read.
     lifecycleProjectsSourceTreeAloneIsRefused =
       let
         libManifestOf =

@@ -2112,7 +2112,7 @@ let
           else
             builtins.throw ''
               mkLib: the project `${projectName}` carries no caisson manifest that exports
-              entries, and none of `libOverlays`, `pkgOverlays` and `modules`, so it would
+              entries, and none of `libOverlays`, `pkgOverlays`, and `modules`. It would
               contribute nothing. A source tree that a pin tool fetched, such as a pin that
               `pins.npins` reads, is the project once its default.nix is imported:
               `${projectName} = import dependencies.${projectName};`.
