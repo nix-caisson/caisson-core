@@ -2332,14 +2332,14 @@ let
                 (declaration "laptop-a")
                 (declaration "laptop-b")
               ];
-              children.home.chris = stubIntegration "home" lib (_lib: {
-                events = [ (declaration "chris") ];
+              children.home.alice = stubIntegration "home" lib (_lib: {
+                events = [ (declaration "alice") ];
               });
             });
           })
         );
         laptop = top.children.system.x86_64-linux.children.machine.laptop;
-        chris = laptop.children.home.chris;
+        alice = laptop.children.home.alice;
         identity = event: {
           inherit (event)
             manifest
@@ -2361,10 +2361,10 @@ let
             name = "laptop";
           }
         ];
-        chrisPath = laptopPath ++ [
+        alicePath = laptopPath ++ [
           {
             type = "home";
-            name = "chris";
+            name = "alice";
           }
         ];
         topEvents = [
@@ -2392,24 +2392,24 @@ let
             key = "laptop-b";
           }
         ];
-        chrisEvents = [
+        aliceEvents = [
           {
-            manifest = chrisPath;
+            manifest = alicePath;
             type = "home";
             operation = "declaration";
             index = 0;
-            key = "chris";
+            key = "alice";
           }
         ];
       in
       identities top.childlessManifest.history == libHistory ++ topEvents
       && identities laptop.childlessManifest.history == libHistory ++ topEvents ++ laptopEvents
-      && identities chris.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && identities laptop.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && identities top.history == libHistory ++ topEvents ++ laptopEvents ++ chrisEvents
-      && (builtins.elemAt chris.history (builtins.length chris.history - 1)).origin == {
+      && identities alice.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && identities laptop.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && identities top.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
+      && (builtins.elemAt alice.history (builtins.length alice.history - 1)).origin == {
         project = "probe-project";
-        file = "chris.nix";
+        file = "alice.nix";
       };
 
     # Where a configuration that is evaluated per system is declared
@@ -3227,20 +3227,20 @@ let
       && core.elide [
         [
           (nixos "nas")
-          (home "chris")
+          (home "alice")
         ]
         [
           (segment "colmena" "nas")
-          (home "chris")
+          (home "alice")
         ]
       ] == [
         [
           "nixos/nas"
-          "chris"
+          "alice"
         ]
         [
           "colmena/nas"
-          "chris"
+          "alice"
         ]
       ]
       # A fork inside a branch is kept beside the fork above it.
