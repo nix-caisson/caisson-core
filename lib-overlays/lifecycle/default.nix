@@ -894,13 +894,15 @@ let
           # states for its descendants, else the list
           # in force at `parent`. A stated list is taken from the
           # systems in force where `parent` is declared, which for a
-          # configuration evaluated at a system is the list above
-          # that system.
+          # configuration evaluated at a system is the list in force
+          # beneath the parent that declares it: for an evaluation of
+          # a per-system configuration, the list above its system.
           systems =
             let
               stated = given.systems or null;
               atSystem = parent ? system && (parent.type or null) != "system";
-              declaredWith = if atSystem then parent.parent.systems or null else parent.systems or null;
+              declaredWith =
+                if atSystem then (inheritedFrom parent.parent).systems or null else parent.systems or null;
               allowed = if declaredWith == null then [ ] else declaredWith;
               outside = builtins.filter (system: !(builtins.elem system allowed)) stated;
             in
@@ -1207,6 +1209,14 @@ let
   # otherwise by returning `forChildren.systems`, the systems its
   # per-system children are evaluated for, taken from the systems
   # allowed where that parent is declared.
+  #
+  # `system` is the system a configuration evaluated once is evaluated
+  # for, null for none. Its manifest holds it as `system`, as each
+  # evaluation of a per-system configuration holds its system, and the
+  # configurations nested in it are evaluated for that system only,
+  # unless it returns `forChildren.systems`. It has to be among the
+  # systems in force where the configuration is declared. A per-system
+  # configuration takes its system from there, so it may not state one.
   mkConfigurationFor =
     final:
     {
@@ -1216,6 +1226,7 @@ let
       record ? { },
       recordFromEvaluation ? [ ],
       perSystem ? false,
+      system ? null,
     }:
     { name, parent }:
     let
@@ -1427,8 +1438,47 @@ let
           );
         }) systems
       );
+
+      # The configuration evaluated once, for `system` where it states
+      # one.
+      once =
+        let
+          base = baseUnder parent;
+          allowed = if base.systems or null == null then [ ] else base.systems;
+          what = "the ${type} configuration${if name == null then "" else " `${name}`"}";
+        in
+        if system == null then
+          evaluation base
+        else if !(builtins.isString system) then
+          builtins.throw "caisson-core.mkConfiguration: the `system` of ${what} must be a string."
+        else if builtins.elem system allowed then
+          evaluation (
+            base
+            // {
+              inherit system;
+              # As for an evaluation of a per-system configuration.
+              systems = [ system ];
+            }
+          )
+        else
+          builtins.throw ''
+            caisson-core.mkConfiguration: ${what} states the system ${system}, which is not
+            among the systems in force where it is declared (${
+              if allowed == [ ] then "none" else builtins.concatStringsSep ", " allowed
+            }).
+          '';
     in
-    if perSystem then evaluations else evaluation (baseUnder parent);
+    if perSystem then
+      if system == null then
+        evaluations
+      else
+        builtins.throw ''
+          caisson-core.mkConfiguration: the `${type}` integration evaluates its configurations
+          per system, so a configuration of it takes its system from where it is declared
+          and states no `system`.
+        ''
+    else
+      once;
 
   # The segments needed to tell the things in a tree apart, from the
   # path of each. A path is the list of `{ type, name }` segments from
