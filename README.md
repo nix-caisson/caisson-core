@@ -650,8 +650,8 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   evaluations by system of a per-system configuration.
 - `finalizeTop configuration` finalizes the configuration a caisson
   top ends with. Its name is the name the composition declares on
-  `mkLib`, absent when it declares none, and its parent is the
-  manifest of the lib.
+  `mkLib`, absent when it declares none. Its parent is the manifest
+  of the lib.
 
 ### Evaluating a configuration with and without its children
 
@@ -930,10 +930,10 @@ It returns null when the value carries none.
 
 `namePathOf` gives the name path of a manifest: the `{ type; name; }`
 of every manifest beneath the caisson top down to it, which is its
-address under `children` of the manifest of the caisson top. The
-manifest of the caisson top is the first manifest of the chain that
-is a configuration, neither a lib nor a system, and the caisson top
-and what is above it have the empty path. The events of
+address under `children` in the manifest of the caisson top. The
+manifest of the caisson top is the first manifest in the chain that
+is a configuration, neither a lib nor a system. The caisson top and
+what is above it have the empty path. The events of
 `history` name their manifest by this path.
 
 Higher layers project the `libOverlays` and `modules` outputs of a
