@@ -802,6 +802,7 @@ let
   inheritedFields = {
     configs = null;
     defaultEcosystemSrc = null;
+    defaultEcosystemSrcNames = null;
     defaultModuleImports = null;
     libOverlays = null;
     moduleProjects = null;
