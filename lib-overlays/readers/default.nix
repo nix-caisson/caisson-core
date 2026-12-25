@@ -40,18 +40,25 @@
 # composition that registers another `caisson-core/readers` entry gets
 # that entry's readers at every such call site. An entry is a
 # directory holding a default.nix, a symlink to such a directory
-# included, and anything else in a directory being read is an error:
-# a stray file
-# cannot silently vanish from a registry. The first level of a modules
-# directory is the class, whatever its name. A tree with another
+# included. Any other entry of a directory being read is listed under
+# its name and throws when its value is read, with a message that names
+# it and says what the directory may hold, so a stray file cannot
+# silently vanish from a registry. Listing the directory does not
+# throw: what reads no stray entry evaluates, and what reads every
+# entry fails. The first level of a modules directory is the class,
+# whatever its name. A tree with another
 # layout registers by hand.
 { ... }:
 let
 
-  # The subdirectories of `dir`, name -> path; any other entry throws.
-  # A `dir` that does not exist has none.
+  # What an entry of a directory being read is, for the messages.
+  entryRule = "a directory that holds a default.nix, or a symlink to such a directory";
+
+  # The subdirectories of `dir`, name -> path; any other entry throws
+  # when its value is read. A `dir` that does not exist has none.
+  # `holds` says what each entry is, for the message.
   subdirectoriesOf =
-    what: dir:
+    what: holds: dir:
     if !builtins.pathExists dir then
       { }
     else
@@ -61,14 +68,17 @@ let
           dir + "/${name}"
         else
           builtins.throw ''
-            caisson-core: ${what} reads `${builtins.toString dir}`, where every entry is a
-            directory, but `${name}` is a file. Move it out of the directory being
-            read, or register by hand.
+            caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` is ${
+              if type == "regular" then "a file" else "neither a directory nor a file"
+            }.
+            Each entry of the directory is ${holds}.
+            Move `${name}` out of the directory, or register the entries by hand.
           ''
       ) (builtins.readDir dir);
 
   # The entries of `dir`, name -> path: every subdirectory holding a
-  # default.nix; a subdirectory without a default.nix throws.
+  # default.nix; a subdirectory without a default.nix throws when its
+  # value is read.
   entriesOf =
     what: dir:
     builtins.mapAttrs (
@@ -77,20 +87,28 @@ let
         path
       else
         builtins.throw ''
-          caisson-core: ${what} reads `${builtins.toString dir}`, where every entry is a
-          directory holding a default.nix, but `${name}` holds none.
+          caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` holds no default.nix.
+          Each entry of the directory is ${entryRule}.
+          Add a default.nix to `${name}`, move `${name}` out of the directory, or register the
+          entries by hand.
         ''
-    ) (subdirectoriesOf what dir);
+    ) (subdirectoriesOf what entryRule dir);
 
   mkModules =
     composedLib: dir:
     let
       mkModuleOf = composedLib.caisson-core.mkModule;
     in
-    builtins.mapAttrs (
-      class: classDir:
-      builtins.mapAttrs (_name: path: mkModuleOf class path) (entriesOf "mkModules" classDir)
-    ) (subdirectoriesOf "mkModules" dir);
+    builtins.mapAttrs
+      (
+        class: classDir:
+        builtins.mapAttrs (_name: path: mkModuleOf class path) (entriesOf "mkModules" classDir)
+      )
+      (
+        subdirectoriesOf "mkModules"
+          "the directory of a class, or a symlink to one, which holds the modules of the class, each ${entryRule}"
+          dir
+      );
 
   mkLibOverlays =
     lib: dir:
