@@ -2262,7 +2262,7 @@ let
                 ${builtins.concatStringsSep "\n" (projectNameProblems first)}
               ''
             else
-              selected
+              sharingNoProjectKey selected
           else
             builtins.throw ''
               mkLib expects `projects` to be a function of `dependencies` returning
@@ -2270,6 +2270,105 @@ let
               `dependencies: { inherit (dependencies) my-dep; }`, but got a
               ${builtins.typeOf rawProjects}.
             '';
+
+        # The consumed projects, refused when two of them, or one of them
+        # and this project, would key their modules by the same project.
+        #
+        # A module of the registry is keyed
+        # `modules.<class>.<name>@<project>`, and the module it wraps is
+        # keyed `registered.modules.<class>.<name>@<project>` by the
+        # project that registered it, whichever project re-exports it. The
+        # module system imports the modules of one key once and drops
+        # the others. The project of a listed project's modules is the
+        # name its manifest declares, or the name it is listed under where
+        # it declares none. The project of this composition's modules is
+        # its `name`.
+        #
+        # So two listed projects with the same project name are refused,
+        # unless they are the same project: both have a source, the
+        # `root` of the manifest or the `outPath` of the project, and the
+        # sources are the same. The modules of the same project listed
+        # under two names share their keys, and each is imported once. A
+        # listed project with the project name of this composition is
+        # refused whatever its source, since a composition does not list
+        # itself. A project that a listed project lists is not checked
+        # here: a listed project closes over the dependencies it pins, and
+        # a project of the same name at another revision is the same
+        # project, whose modules share their keys.
+        sharingNoProjectKey =
+          selected:
+          let
+            listed = builtins.attrNames selected;
+            entryOf =
+              listedAs:
+              let
+                project = selected.${listedAs};
+                manifest = manifestOf project;
+                declared = manifest != null && manifest ? name;
+                root = if manifest == null then null else manifest.root or null;
+              in
+              {
+                inherit listedAs declared;
+                key = if declared then manifest.name else listedAs;
+                source =
+                  if root != null && (root.outPath or null) != null then
+                    builtins.toString root.outPath
+                  else if builtins.isAttrs project && project ? outPath then
+                    builtins.toString project.outPath
+                  else
+                    null;
+              };
+            entries = builtins.map entryOf listed;
+            keys = builtins.foldl' (acc: key: if builtins.elem key acc then acc else acc ++ [ key ]) [ ] (
+              builtins.map (entry: entry.key) entries
+            );
+            sharing = key: builtins.filter (entry: entry.key == key) entries;
+            oneProject =
+              group:
+              let
+                source = (builtins.head group).source;
+              in
+              source != null && builtins.all (entry: entry.source == source) group;
+            clashes = builtins.filter (key: !oneProject (sharing key)) (
+              builtins.filter (key: builtins.length (sharing key) > 1) keys
+            );
+            withThisName = if name == null then [ ] else sharing name;
+            describe =
+              entry:
+              if entry.declared then
+                "- `${entry.listedAs}`, which declares the name ${builtins.toJSON entry.key}"
+              else
+                "- `${entry.listedAs}`, which declares no name and so is keyed by the name it is listed under";
+            listOf = group: builtins.concatStringsSep "\n" (builtins.map describe group);
+            explanation = ''
+              A module of the registry is keyed `modules.<class>.<name>@<project>`, and
+              the module it wraps `registered.modules.<class>.<name>@<project>`. The
+              module system imports one module of a key and drops the others, so the
+              modules of one project would replace those of the other.'';
+          in
+          if withThisName != [ ] then
+            builtins.throw ''
+              mkLib: `name` is ${builtins.toJSON name}, and `projects` lists a project that
+              would key its modules by the same project ${builtins.toJSON name}:
+              ${listOf withThisName}
+              ${explanation}
+              Rename this project, or give the listed project another name.
+            ''
+          else if clashes != [ ] then
+            let
+              key = builtins.head clashes;
+            in
+            builtins.throw ''
+              mkLib: `projects` lists projects that would key their modules by the same
+              project ${builtins.toJSON key}, and they are not the same project:
+              ${listOf (sharing key)}
+              ${explanation}
+              Projects listed under several names are one project when each has a
+              source, the `root` of its manifest or its `outPath`, and the sources are
+              the same. Rename one of the projects, or list one of them.
+            ''
+          else
+            selected;
 
         prefixNames =
           projectName: attrs:

@@ -4357,6 +4357,97 @@ let
       && throws (consumed "")
       && !throws (consumed "my-dep.v2_x+y");
 
+    # A module of the registry is keyed by the project that registered
+    # it: the name its manifest declares, or the name it is listed under
+    # where it declares none. `mkLib` refuses two listed projects that
+    # would key their modules by the same project unless both have a
+    # source and the sources are the same, and it refuses a listed
+    # project that would key its modules by the name of the composition.
+    lifecycleListedProjectsKeyTheirModulesApart =
+      let
+        # A project read from the tree `source`, exporting the module
+        # `service`, whose manifest declares `name` where it is not null.
+        projectAt =
+          source: name:
+          {
+            caisson.manifest = {
+              _type = "caisson-manifest";
+              outputs.exports = {
+                libOverlays = { };
+                pkgOverlays = { };
+                modules.nixos.service = { };
+              };
+            }
+            // (if name == null then { } else { inherit name; });
+          }
+          // (if source == null then { } else { outPath = source; });
+        registryOf =
+          args:
+          builtins.attrNames
+            (core.mkLib (
+              {
+                dependencies = { };
+              }
+              // args
+            )).caisson-core.libManifest.modules.nixos;
+        refusal =
+          args:
+          let
+            result = builtins.tryEval (registryOf args);
+          in
+          !result.success;
+        listing = projects: { projects = _dependencies: projects; };
+        first = projectAt "/probe-first" "shared";
+        second = projectAt "/probe-second" "shared";
+      in
+      # Two projects that declare one name, from different sources.
+      refusal (listing {
+        x = first;
+        y = second;
+      })
+      # The same project listed under two names.
+      && registryOf (listing {
+        x = first;
+        y = projectAt "/probe-first" "shared";
+      }) == [
+        "x/service"
+        "y/service"
+      ]
+      # Two projects that declare one name and have no source to compare.
+      && refusal (listing {
+        x = projectAt null "shared";
+        y = projectAt null "shared";
+      })
+      # A listed project that declares the name of the composition.
+      && refusal (listing { caisson = projectAt "/probe-first" "caisson"; } // { name = "caisson"; })
+      && refusal (listing { other = first; } // { name = "shared"; })
+      # A project that declares no name is keyed by the name it is
+      # listed under, which another project declares, or which names
+      # the composition.
+      && refusal (listing {
+        x = first;
+        shared = projectAt "/probe-second" null;
+      })
+      && refusal (listing { shared = projectAt "/probe-second" null; } // { name = "shared"; })
+      # Projects that declare different names, and projects that declare
+      # none listed under different names, are accepted.
+      && registryOf (
+        listing {
+          x = first;
+          y = projectAt "/probe-second" "other";
+          z = projectAt null null;
+          w = projectAt null null;
+        }
+        // {
+          name = "reader";
+        }
+      ) == [
+        "w/service"
+        "x/service"
+        "y/service"
+        "z/service"
+      ];
+
     # `defaultEcosystemSrc` is a selection from the tree's dependencies: the
     # manifest holds what it selected, by ecosystem.
     lifecycleEcosystemDeclarationsJoinTheManifest =
