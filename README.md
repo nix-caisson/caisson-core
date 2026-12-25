@@ -58,8 +58,14 @@ in
   composition, but they land later, guaranteeing reachability rather
   than precedence.
 - **Cycles terminate.** The walk skips a key that is already on its
-  path. Members of a cycle get no ordering guarantee relative to
-  each other; everything else is unaffected.
+  path. The members of a cycle are placed in the same post-order: a
+  member follows the members the walk reaches through its imports,
+  so the member reached first comes last.
+- **Each entry is walked once.** However many paths reach an entry,
+  cycles included, the walk walks it once. It walks the entry again
+  only where a key beneath it has taken another entry since, or
+  where an import it skipped for being on the path is off the path
+  and is not the entry its key holds.
 - **Keyless entries are a local tail.** An entry with `key = null`
   cannot be imported. Keyless entries apply after the entire keyed
   world, in list order, and stack when listed repeatedly. They are

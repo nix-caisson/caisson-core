@@ -35,7 +35,15 @@
 #     a replacement inherits the replaced entry's position, and its
 #     imports guarantee reachability, not precedence.
 #   - A key already on the walk's path is skipped, so cycles
-#     terminate; members of a cycle get no mutual ordering guarantee.
+#     terminate. The members of a cycle are placed in the same
+#     post-order: a member is placed after the members the walk
+#     reaches through its imports, so the member reached first is
+#     placed last.
+#   - An entry is walked once however many paths reach it, cycles
+#     included. It is walked again only where a key beneath it has
+#     taken another entry since, or where an import it skipped for
+#     being on the path is off the path and is not the entry its key
+#     holds, so that the entries beneath it supply the values again.
 #   - Anonymous (keyless) entries cannot be imported.  They are
 #     collected in consumer-list order and applied after the entire
 #     keyed world, stacking when listed repeatedly.
@@ -96,25 +104,85 @@ let
   # the count unchanged since, is skipped, so a shared import is
   # walked once however many paths reach it.
   #
-  # A walk that skipped an import because its key was on the path may
-  # walk that import where the entry is reached off the path, so such
-  # a walk is never skipped: `cuts` counts the imports skipped for
-  # being on the path, and a walk that skipped one records null in
-  # `walkedAt`.
+  # An import skipped because its key was on the path is a cut. The
+  # cut entry was not walked there, so `walkedAt` also holds, by key,
+  # the cuts beneath that key's last walk: the entries skipped there
+  # whose keys were above it on the path, and the entries under its own
+  # key other than its entry. `cuts` collects them for the walk in
+  # progress. A key reached again with the same entry is skipped when
+  # each walk that walking it again would repeat is unchanged: its own
+  # last walk, and the last walk of every key cut beneath it and off
+  # the path, and of every key cut beneath those, have the count
+  # unchanged since, and each of their cuts is on the path again or is
+  # the winner of its key. Such a cut was resolved by the walk of its
+  # key, so the members of a cycle are walked once too. A skipped key
+  # passes the cuts it relied on being on the path to the walk above
+  # it, which relies on them in turn.
+  #
+  # Which keys are on the path decides which imports a walk cuts, so a
+  # walk repeated on another path can cut what the first walk walked.
+  # The walk keeps what the first walk set instead: a key reached again
+  # is never walked again for the path it is reached on. This matters
+  # only when a key in a cycle is given two different entries.
   walk =
     entries:
     let
+      addCuts =
+        a: b:
+        if b == { } then
+          a
+        else
+          builtins.zipAttrsWith (_: builtins.concatLists) [
+            a
+            b
+          ];
       goEntry =
         state: stack: raw:
         let
           e = validateEntry raw;
           k = e.key or null;
-          onPath = k != null && builtins.elem k stack;
+          onStack = builtins.listToAttrs (
+            builtins.map (name: {
+              inherit name;
+              value = null;
+            }) stack
+          );
+          onPath = k != null && onStack ? ${k};
+          lastWalk = key: state.walkedAt.${key} or { cuts = { }; };
+          # The keys whose last walks walking `e` again would repeat:
+          # `k`, and every key cut beneath one of them and off the path.
+          repeated = builtins.genericClosure {
+            startSet = [ { key = k; } ];
+            operator =
+              item:
+              builtins.map (ck: { key = ck; }) (
+                builtins.attrNames (builtins.removeAttrs (lastWalk item.key).cuts stack)
+              );
+          };
+          # A repeated walk is unchanged when no key has changed its
+          # winner since it, and each of its cuts is on the path or is
+          # the winner of its key.
+          unchangedWalk =
+            item:
+            state.walkedAt ? ${item.key}
+            && state.walkedAt.${item.key}.changes == state.changes
+            && builtins.all (
+              ck:
+              onStack ? ${ck}
+              ||
+                state.winners ? ${ck}
+                && builtins.all (ce: sameEntry ce state.winners.${ck}) state.walkedAt.${item.key}.cuts.${ck}
+            ) (builtins.attrNames state.walkedAt.${item.key}.cuts);
           unchanged =
             k != null
             && state.winners ? ${k}
-            && state.walkedAt.${k} == state.changes
-            && sameEntry e state.winners.${k};
+            && sameEntry e state.winners.${k}
+            && builtins.all unchangedWalk repeated;
+          # The cuts on the path that the repeated walks hold, which a
+          # skip relies on, for the walk above it to carry.
+          cutsOnPath = builtins.foldl' addCuts { } (
+            builtins.map (item: builtins.intersectAttrs onStack (lastWalk item.key).cuts) repeated
+          );
           stack' = if k == null then stack else stack ++ [ k ];
           walkImport =
             s: rawImport:
@@ -125,14 +193,31 @@ let
               builtins.throw "caisson-core: a keyless entry cannot be imported; imports address stable identities, so give the entry a key"
             else
               goEntry s stack' i;
-          afterImports = builtins.foldl' walkImport state (e.imports or [ ]);
+          afterImports = builtins.foldl' walkImport (state // { cuts = { }; }) (e.imports or [ ]);
+          # A cut of `k` itself with `e` is repeated by any walk of `e`;
+          # a cut of `k` with another entry is kept.
+          ownCuts =
+            if k == null || !(afterImports.cuts ? ${k}) then
+              afterImports.cuts
+            else
+              let
+                others = builtins.filter (ce: !sameEntry ce e) afterImports.cuts.${k};
+              in
+              if others == [ ] then
+                builtins.removeAttrs afterImports.cuts [ k ]
+              else
+                afterImports.cuts // { ${k} = others; };
         in
         if onPath then
-          state // { cuts = state.cuts + 1; }
+          state // { cuts = addCuts state.cuts { ${k} = [ e ]; }; }
         else if unchanged then
-          state
+          state // { cuts = addCuts state.cuts cutsOnPath; }
         else if k == null then
-          afterImports // { tail = afterImports.tail ++ [ e ]; }
+          afterImports
+          // {
+            tail = afterImports.tail ++ [ e ];
+            cuts = addCuts state.cuts ownCuts;
+          }
         else if
           afterImports.winners ? ${k}
           && (e.origin or null) != null
@@ -161,8 +246,12 @@ let
             };
             order = if placed then afterImports.order else afterImports.order ++ [ k ];
             inherit changes;
+            cuts = addCuts state.cuts ownCuts;
             walkedAt = afterImports.walkedAt // {
-              ${k} = if afterImports.cuts == state.cuts then changes else null;
+              ${k} = {
+                inherit changes;
+                cuts = ownCuts;
+              };
             };
           };
     in
@@ -172,7 +261,7 @@ let
         order = [ ];
         tail = [ ];
         changes = 0;
-        cuts = 0;
+        cuts = { };
         walkedAt = { };
       } entries)
       [
