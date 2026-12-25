@@ -159,7 +159,9 @@ let
   };
   pkgOverlayConsumer = core.mkLib {
     dependencies = { };
-    projects = _dependencies: { producer.pkgOverlays = pkgOverlayProducer.caisson-core.libManifest.pkgOverlays; };
+    projects = _dependencies: {
+      producer.pkgOverlays = pkgOverlayProducer.caisson-core.libManifest.pkgOverlays;
+    };
     pkgOverlays = lib: {
       local = lib.caisson-core.mkPkgOverlay (
         { closure-lib, ... }:
@@ -199,7 +201,9 @@ let
       builtFrom =
         composed:
         applyPkgOverlays (
-          composed.caisson-core.pkgOverlaysFor (builtins.attrValues composed.caisson-core.libManifest.pkgOverlays)
+          composed.caisson-core.pkgOverlaysFor (
+            builtins.attrValues composed.caisson-core.libManifest.pkgOverlays
+          )
         );
     };
   };
@@ -208,10 +212,9 @@ let
     kind:
     let
       # An overlay that counts how often it is applied, under `name`.
-      counting =
-        name: _final: prev: {
-          ${name} = (prev.${name} or 0) + 1;
-        };
+      counting = name: _final: prev: {
+        ${name} = (prev.${name} or 0) + 1;
+      };
 
       # The entries a tree registered itself, as it exports them.
       localOf =
@@ -374,7 +377,9 @@ let
                   mk (
                     { ... }:
                     {
-                      imports = [ (mk ({ ... }: { overlay = _final: _prev: { shared = value; }; }) // { key = "shared"; }) ];
+                      imports = [
+                        (mk ({ ... }: { overlay = _final: _prev: { shared = value; }; }) // { key = "shared"; })
+                      ];
                       overlay = _final: prev: { ${record} = prev.shared; };
                     }
                   );
@@ -834,8 +839,21 @@ let
             sawFinal = final.count;
           };
         };
-        appended = (compose { entries = [ anon keyed ]; }).appendKeyless [ last ];
-        together = compose { entries = [ anon keyed last ]; };
+        appended =
+          (compose {
+            entries = [
+              anon
+              keyed
+            ];
+          }).appendKeyless
+            [ last ];
+        together = compose {
+          entries = [
+            anon
+            keyed
+            last
+          ];
+        };
       in
       appended.lib.sawAll
       && appended.lib.sawFinal == 1
@@ -905,9 +923,9 @@ let
           "1"
           "2"
         ] == [
-          "a1"
-          "b2"
-        ]
+        "a1"
+        "b2"
+      ]
       && core.lists.zipListsWith (a: _b: a) [ ] [ 1 ] == [ ];
 
     listsInitAndLastSplitAList =
@@ -997,17 +1015,19 @@ let
         a = false;
         b = true;
       }
-      && core.functions.functionArgs wrapped == {
-        a = false;
-        c = true;
-      }
+      &&
+        core.functions.functionArgs wrapped == {
+          a = false;
+          c = true;
+        }
       && wrapped { a = 1; } == 2
       && core.functions.functionArgs rewrapped == { z = true; }
       && rewrapped { a = 2; } == 3
-      && core.functions.functionArgs functor == {
-        a = false;
-        b = true;
-      };
+      &&
+        core.functions.functionArgs functor == {
+          a = false;
+          b = true;
+        };
 
     listsComposedIntoMkLib =
       (core.mkLib { dependencies = { }; }).caisson-core.lists.unique [
@@ -1044,18 +1064,18 @@ let
 
     lifecycleMkLibRootShape =
       (core.mkLib { dependencies = { }; }).caisson-core.libManifest.root == null
-      && throws (
-        core.mkLib {
-          dependencies = { };
-          root = { };
-        }
-      ).caisson-core.libManifest
-      && throws (
-        core.mkLib {
-          dependencies = { };
-          root = "x";
-        }
-      ).caisson-core.libManifest;
+      &&
+        throws
+          (core.mkLib {
+            dependencies = { };
+            root = { };
+          }).caisson-core.libManifest
+      &&
+        throws
+          (core.mkLib {
+            dependencies = { };
+            root = "x";
+          }).caisson-core.libManifest;
 
     # A registered overlay's keyless imports still apply before it,
     # and before the overlay that imports the importer.
@@ -1228,7 +1248,9 @@ let
           (core.mkLib {
             dependencies = { };
             libOverlays = lib: {
-              default = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { ${marker} = true; }; });
+              default = lib.caisson-core.mkLibOverlay (
+                { ... }: { overlay = _final: _prev: { ${marker} = true; }; }
+              );
             };
           }).caisson-core.libManifest.libOverlays;
         composed = core.mkLib {
@@ -1291,18 +1313,20 @@ let
         };
       in
       project.from-project
-      && project.probeSources == [
-        "project"
-        null
-        null
-      ]
+      &&
+        project.probeSources == [
+          "project"
+          null
+          null
+        ]
       && consumer.from-consumer
       && !(consumer ? from-project)
-      && consumer.probeSources == [
-        "consumer"
-        "consumer-pin"
-        null
-      ]
+      &&
+        consumer.probeSources == [
+          "consumer"
+          "consumer-pin"
+          null
+        ]
       && consumer.caisson-core.ecosystemSrc "probe" == "consumer";
 
     # Registering under the key an overlay imports replaces the
@@ -1313,7 +1337,9 @@ let
         composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
-            lib-from-source = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { stubIncrement = n: n * 3; }; });
+            lib-from-source = lib.caisson-core.mkLibOverlay (
+              { ... }: { overlay = _final: _prev: { stubIncrement = n: n * 3; }; }
+            );
             probe = lib.caisson-core.mkLibOverlay (
               { mkLibOverlay, ... }:
               {
@@ -1361,12 +1387,9 @@ let
         composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
-            a = lib.caisson-core.mkLibOverlay (
-              closure:
-              {
-                overlay = _final: _prev: { closureNames = builtins.attrNames closure; };
-              }
-            );
+            a = lib.caisson-core.mkLibOverlay (closure: {
+              overlay = _final: _prev: { closureNames = builtins.attrNames closure; };
+            });
           };
         };
         pkgOverlayNames =
@@ -1375,21 +1398,26 @@ let
           })).overlay
             null
             null;
-        moduleNames = (composed.caisson-core.mkModule "nixos" (closure: { names = builtins.attrNames closure; })).names or null;
+        moduleNames =
+          (composed.caisson-core.mkModule "nixos" (closure: {
+            names = builtins.attrNames closure;
+          })).names or null;
       in
       composed.closureNames == [
         "closure-lib"
         "mkLibOverlay"
         "mkModule"
       ]
-      && pkgOverlayNames.names == [
-        "closure-lib"
-        "mkPkgOverlay"
-      ]
-      && moduleNames == [
-        "closure-lib"
-        "mkModule"
-      ];
+      &&
+        pkgOverlayNames.names == [
+          "closure-lib"
+          "mkPkgOverlay"
+        ]
+      &&
+        moduleNames == [
+          "closure-lib"
+          "mkModule"
+        ];
 
     lifecycleInjectsMachinery =
       let
@@ -1437,7 +1465,9 @@ let
         composed = mkLibAll {
           dependencies = { };
           libOverlays = lib: {
-            marker = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { marker = "composed"; }; });
+            marker = lib.caisson-core.mkLibOverlay (
+              { ... }: { overlay = _final: _prev: { marker = "composed"; }; }
+            );
             probe = lib.caisson-core.mkLibOverlay (
               { closure-lib, ... }:
               {
@@ -1487,6 +1517,27 @@ let
       in
       builtins.isAttrs (composed.caisson-core.mkModules ./fixtures/modules-dir)
       && throws (composed.caisson-core.mkModules ./fixtures/modules-dir-stray);
+
+    # A file beside the class directories is listed as a class that
+    # holds one entry under its name, and reading that entry throws.
+    # Listing the classes and their entries reads none of them, so the
+    # registry of a modules directory with a stray file at that level
+    # evaluates where the stray entry is not read.
+    readersMkModulesListsAStrayFileBesideTheClasses =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          modules = lib: lib.caisson-core.mkModules ./fixtures/modules-dir-stray-class;
+        };
+        registry = composed.caisson-core.libManifest.modules;
+        listed = builtins.mapAttrs (_: builtins.attrNames) registry;
+      in
+      builtins.deepSeq listed listed == {
+        flake = [ "default" ];
+        "README.md" = [ "README.md" ];
+      }
+      && (builtins.head registry.flake.default.imports).config.origin == "flake-default"
+      && throws registry."README.md"."README.md";
 
     readersMkModulesRefusesAnEntryWithoutDefault =
       let
@@ -1658,9 +1709,8 @@ let
       && registered.pkgOverlays.default.origin == toString ./fixtures/default-dirs/pkg-overlays/default
       && byDirs.fromDefaultDirs
       &&
-        (applyPkgOverlays (
-          core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]
-        )).fromDefaultDirs == "pkg";
+        (applyPkgOverlays (core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]))
+        .fromDefaultDirs == "pkg";
 
     # Every argument is there whatever the root holds; one whose
     # directory does not exist registers nothing.
@@ -1751,7 +1801,9 @@ let
         ];
         applied = applyPkgOverlays overlays;
       in
-      builtins.length overlays == 3 && applied.base == "extra+base" && applied.local == "extra+base+local";
+      builtins.length overlays == 3
+      && applied.base == "extra+base"
+      && applied.local == "extra+base+local";
 
     # One key reached through two imports, with one origin, is one entry.
     pkgOverlaysForDeduplicatesAcrossImporters =
@@ -1772,10 +1824,12 @@ let
           overlay = _final: _prev: { };
         };
       in
-      (applyPkgOverlays (core.pkgOverlaysFor [
-        a
-        b
-      ])).count == 1;
+      (applyPkgOverlays (
+        core.pkgOverlaysFor [
+          a
+          b
+        ]
+      )).count == 1;
 
     # Two different entries under one key are refused.
     pkgOverlaysForRefusesTwoEntriesUnderOneKey =
@@ -1892,15 +1946,16 @@ let
       && manifest.nearest == { }
       && manifest.children == { }
       && manifest.pkgOverlays == { }
-      && manifest.dependencies == {
-        probe = theDependencies.probe // {
-          upgrade = {
-            updater = "native";
-            args = { };
-            position = null;
+      &&
+        manifest.dependencies == {
+          probe = theDependencies.probe // {
+            upgrade = {
+              updater = "native";
+              args = { };
+              position = null;
+            };
           };
-        };
-      }
+        }
       && manifest.root == theRoot
       && manifest.defaultEcosystemSrc == { }
       && manifest.systems == null
@@ -2036,18 +2091,19 @@ let
         };
         entries = composed.caisson-core.libManifest.entries;
       in
-      builtins.map (e: e.key) entries == coreNames ++ [
+      builtins.map (e: e.key) entries == coreNames
+      ++ [
         "ad-hoc"
         "top"
         "base"
       ]
-      && builtins.map (e: e.opaque) entries
-      == builtins.map (_: false) coreNames
-      ++ [
-        true
-        false
-        false
-      ];
+      &&
+        builtins.map (e: e.opaque) entries == builtins.map (_: false) coreNames
+        ++ [
+          true
+          false
+          false
+        ];
 
     # `history` records the forced entries as layers and the lib overlay
     # registrations grafted onto them (the core stage), then one layer
@@ -2074,26 +2130,29 @@ let
         manifest = composed.caisson-core.libManifest;
         history = manifest.history;
         ofOperation = operation: builtins.filter (e: e.operation == operation) history;
-        layer = key: builtins.head (builtins.filter (e: e.operation == "layer" && e.key == key) (ofOperation "layer"));
+        layer =
+          key:
+          builtins.head (builtins.filter (e: e.operation == "layer" && e.key == key) (ofOperation "layer"));
       in
-      builtins.map (e: "${e.operation}:${e.key}") history
-      ==
-        builtins.map (k: "layer:${k}") coreNames
-        ++ builtins.map (n: "registry:libOverlays.${n}") (builtins.attrNames manifest.libOverlays)
-        ++ [
-          "layer:base"
-          "layer:top"
-          "registry:modules.nixos.local"
-        ]
+      builtins.map (e: "${e.operation}:${e.key}") history == builtins.map (k: "layer:${k}") coreNames
+      ++ builtins.map (n: "registry:libOverlays.${n}") (builtins.attrNames manifest.libOverlays)
+      ++ [
+        "layer:base"
+        "layer:top"
+        "registry:modules.nixos.local"
+      ]
       && builtins.all (e: e.manifest == [ ] && e.type == "lib") history
-      && builtins.map (e: e.index) (ofOperation "layer")
-      == builtins.genList (i: i) (builtins.length (ofOperation "layer"))
-      && builtins.map (e: e.index) (ofOperation "registry")
-      == builtins.genList (i: i) (builtins.length (ofOperation "registry"))
-      && (layer "base").origin == {
-        project = "probe-project";
-        file = toString ./fixtures/history-overlays/base;
-      }
+      &&
+        builtins.map (e: e.index) (ofOperation "layer")
+        == builtins.genList (i: i) (builtins.length (ofOperation "layer"))
+      &&
+        builtins.map (e: e.index) (ofOperation "registry")
+        == builtins.genList (i: i) (builtins.length (ofOperation "registry"))
+      &&
+        (layer "base").origin == {
+          project = "probe-project";
+          file = toString ./fixtures/history-overlays/base;
+        }
       && (layer "caisson-core/lifecycle").origin.project == "caisson-core";
 
     # The lib overlay registry in the manifest of the core stage, where
@@ -2249,7 +2308,9 @@ let
         };
         manifest = composed.caisson-core.libManifest;
         default = manifest.pkgSets.default;
-        tail = builtins.genList (i: builtins.elemAt manifest.history (builtins.length manifest.history - 2 + i)) 2;
+        tail = builtins.genList (
+          i: builtins.elemAt manifest.history (builtins.length manifest.history - 2 + i)
+        ) 2;
         identity = e: "${e.operation}:${e.key}:${toString e.index}";
         registeredHistory = builtins.map identity default.parent.history;
       in
@@ -2266,15 +2327,16 @@ let
       && default.parent.pkgOverlays ? tool
       && default.calledThrough.childless
       && default.registryThrough.generic ? local
-      && registeredHistory
-      == builtins.genList (i: identity (builtins.elemAt manifest.history i)) (
-        builtins.length registeredHistory
-      )
+      &&
+        registeredHistory == builtins.genList (i: identity (builtins.elemAt manifest.history i)) (
+          builtins.length registeredHistory
+        )
       && builtins.length manifest.history == builtins.length registeredHistory + 2
-      && builtins.map (e: "${e.operation}:${e.key}:${e.origin.project}") tail == [
-        "registry:pkgSets.default:probe-project"
-        "registry:pkgSets.stable:probe-project"
-      ];
+      &&
+        builtins.map (e: "${e.operation}:${e.key}:${e.origin.project}") tail == [
+          "registry:pkgSets.default:probe-project"
+          "registry:pkgSets.stable:probe-project"
+        ];
 
     # An entry must be a function whose pattern names exactly `name`
     # and `parent`: an attrset, a function of anything else and a
@@ -2299,17 +2361,17 @@ let
       && throws (pkgSetsOf { default = { }; }).default
       && throws (pkgSetsOf { default = _: manifest; }).default
       && throws (pkgSetsOf { default = { name, ... }: manifest; }).default
-      && throws (
-        pkgSetsOf {
-          default =
-            {
-              name,
-              parent,
-              extra,
-            }:
-            manifest;
-        }
-      ).default
+      &&
+        throws
+          (pkgSetsOf {
+            default =
+              {
+                name,
+                parent,
+                extra,
+              }:
+              manifest;
+          }).default
       && throws (pkgSetsOf { default = { name, parent }: { }; }).default;
 
     # `withManifests` rebuilds a stage from its declaration with phase
@@ -2467,11 +2529,12 @@ let
       && leaf.parent.name == "middle"
       && leaf.outputs.marker == "middle"
       && leaf.nearest.outer.name == "middle"
-      && builtins.map (ancestor: ancestor.type) leaf.ancestors == [
-        "lib"
-        "outer"
-        "outer"
-      ]
+      &&
+        builtins.map (ancestor: ancestor.type) leaf.ancestors == [
+          "lib"
+          "outer"
+          "outer"
+        ]
       && leaf.value.seenLib.caisson-core.evalManifest.name == "leaf"
       && leaf.value.seenLib.caisson-core.libManifest.name == "probe-project"
       && builtins.length top.inputs == 4
@@ -2491,11 +2554,17 @@ let
             lib:
             if lib.caisson-core.evalManifest.childless then throw "childless view evaluated" else module lib
           );
-        alone = composed.caisson-core.finalizeTop (failing composed (_lib: { marker = "alone"; }));
+        alone = composed.caisson-core.finalizeTop (
+          failing composed (_lib: {
+            marker = "alone";
+          })
+        );
         parent = composed.caisson-core.finalizeTop (
           failing composed (lib: {
             marker = "parent";
-            children.stub.quiet = stubIntegration "stub" lib (_lib: { marker = "quiet"; });
+            children.stub.quiet = stubIntegration "stub" lib (_lib: {
+              marker = "quiet";
+            });
             children.stub.reader = stubIntegration "stub" lib (lib: {
               marker = lib.caisson-core.evalManifest.parent.outputs.marker;
             });
@@ -2560,10 +2629,11 @@ let
       && x86.parent.childless
       && x86.parent.children == { }
       && x86.parent.parent.type == "lib"
-      && builtins.map (ancestor: ancestor.type) x86.ancestors == [
-        "lib"
-        "system"
-      ]
+      &&
+        builtins.map (ancestor: ancestor.type) x86.ancestors == [
+          "lib"
+          "system"
+        ]
       && x86.outputs.marker == "at x86_64-linux"
       && several.aarch64-linux.outputs.marker == "at aarch64-linux"
       && x86.value.seenLib.caisson-core.evalManifest.system == "x86_64-linux"
@@ -2703,10 +2773,11 @@ let
       && identities alice.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
       && identities laptop.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
       && identities top.history == libHistory ++ topEvents ++ laptopEvents ++ aliceEvents
-      && (builtins.elemAt alice.history (builtins.length alice.history - 1)).origin == {
-        project = "probe-project";
-        file = "alice.nix";
-      };
+      &&
+        (builtins.elemAt alice.history (builtins.length alice.history - 1)).origin == {
+          project = "probe-project";
+          file = "alice.nix";
+        };
 
     # Where a configuration that is evaluated per system is declared
     # inside another, it is evaluated for the system of its parent by
@@ -2774,26 +2845,30 @@ let
       && builtins.attrNames x86.plain.children.system == [ "x86_64-linux" ]
       && x86.plain.children.system.x86_64-linux.children.machine.home.outputs.marker == "x86_64-linux"
       && builtins.attrNames x86.serving.children.system == [ "aarch64-linux" ]
-      && x86.serving.children.system.aarch64-linux.children.machine.image.outputs.marker == "aarch64-linux"
+      &&
+        x86.serving.children.system.aarch64-linux.children.machine.image.outputs.marker == "aarch64-linux"
       && x86.serving.systems == [ "x86_64-linux" ]
       && builtins.attrNames x86.outside.children.system == [ "powerpc64le-linux" ]
       &&
         x86.outside.children.system.powerpc64le-linux.children.machine.image.outputs.marker
         == "powerpc64le-linux"
       && throws (builtins.attrNames top.children.stub.widening.children.system)
-      && builtins.attrNames narrowing.children.system == [
-        "riscv64-linux"
-        "x86_64-linux"
-      ]
-      && narrowing.systems == [
-        "x86_64-linux"
-        "aarch64-linux"
-        "riscv64-linux"
-      ]
-      && narrowing.children.stub.quiet.systems == [
-        "x86_64-linux"
-        "riscv64-linux"
-      ];
+      &&
+        builtins.attrNames narrowing.children.system == [
+          "riscv64-linux"
+          "x86_64-linux"
+        ]
+      &&
+        narrowing.systems == [
+          "x86_64-linux"
+          "aarch64-linux"
+          "riscv64-linux"
+        ]
+      &&
+        narrowing.children.stub.quiet.systems == [
+          "x86_64-linux"
+          "riscv64-linux"
+        ];
 
     # A configuration evaluated once can state the system it is
     # evaluated for. Its manifest holds that system as `system`, and the
@@ -2842,7 +2917,11 @@ let
         );
         holding =
           children:
-          composed.caisson-core.finalizeTop (stubIntegration "holder" composed (lib: { children = children lib; }));
+          composed.caisson-core.finalizeTop (
+            stubIntegration "holder" composed (lib: {
+              children = children lib;
+            })
+          );
         outside = holding (lib: {
           stub.outside = atSystem "riscv64-linux" lib (_lib: { });
         });
@@ -2862,10 +2941,11 @@ let
       && pinned.children.system.aarch64-linux.children.machine.node.outputs.marker == "aarch64-linux"
       && builtins.attrNames top.children.stub.widening.children.system == [ "x86_64-linux" ]
       && !(plain ? system)
-      && builtins.attrNames plain.children.system == [
-        "aarch64-linux"
-        "x86_64-linux"
-      ]
+      &&
+        builtins.attrNames plain.children.system == [
+          "aarch64-linux"
+          "x86_64-linux"
+        ]
       && throws outside.children
       && throws stating.children;
 
@@ -2982,7 +3062,9 @@ let
         );
         inner = top.children.stub.inner;
       in
-      top.defaultEcosystemSrcNames == { picked = "first"; }
+      top.defaultEcosystemSrcNames == {
+        picked = "first";
+      }
       && inner.defaultEcosystemSrcNames == { picked = "first"; }
       && inner.children.system.x86_64-linux.children.machine.box.outputs.marker == { picked = "first"; };
 
@@ -3043,9 +3125,7 @@ let
                 "x86_64-linux"
                 "aarch64-linux"
               ];
-              children.machine.image = machine lib "image on ${lib.caisson-core.evalManifest.system}" (
-                _lib: { }
-              );
+              children.machine.image = machine lib "image on ${lib.caisson-core.evalManifest.system}" (_lib: { });
             });
             children.machine.beta = machine lib "beta" (_lib: { });
             children.stub.plain = stubIntegration "stub" lib (_lib: {
@@ -3061,10 +3141,11 @@ let
         "stub"
         "system"
       ]
-      && builtins.attrNames top.children.system == [
-        "aarch64-linux"
-        "x86_64-linux"
-      ]
+      &&
+        builtins.attrNames top.children.system == [
+          "aarch64-linux"
+          "x86_64-linux"
+        ]
       && top.children.stub.plain.outputs.marker == "plain"
       && x86.type == "system"
       && x86.name == "x86_64-linux"
@@ -3072,29 +3153,32 @@ let
       && x86.parent.childless
       && x86.parent.type == "holder"
       && builtins.attrNames x86.children == [ "machine" ]
-      && builtins.attrNames x86.children.machine == [
-        "alpha"
-        "beta"
-      ]
+      &&
+        builtins.attrNames x86.children.machine == [
+          "alpha"
+          "beta"
+        ]
       && alpha.name == "alpha"
       && alpha.outputs.marker == "alpha at x86_64-linux"
       && alpha.parent.type == "system"
       && alpha.parent.children == { }
       && alpha.nearest.holder.childless
       && x86.children.machine.beta.outputs.marker == "beta at x86_64-linux"
-      && builtins.attrNames alpha.children.system == [
-        "aarch64-linux"
-        "x86_64-linux"
-      ]
+      &&
+        builtins.attrNames alpha.children.system == [
+          "aarch64-linux"
+          "x86_64-linux"
+        ]
       && image.outputs.marker == "image on x86_64-linux at aarch64-linux"
       && image.nearest.machine.system == "x86_64-linux"
-      && builtins.map (ancestor: "${ancestor.type}:${ancestor.name}") image.ancestors == [
-        "lib:probe-project"
-        "holder:probe-project"
-        "system:x86_64-linux"
-        "machine:alpha"
-        "system:aarch64-linux"
-      ];
+      &&
+        builtins.map (ancestor: "${ancestor.type}:${ancestor.name}") image.ancestors == [
+          "lib:probe-project"
+          "holder:probe-project"
+          "system:x86_64-linux"
+          "machine:alpha"
+          "system:aarch64-linux"
+        ];
 
     # The selection of a package set that a configuration records is
     # in force for its descendants, through levels that record none and
@@ -3231,25 +3315,27 @@ let
       && selected beside == [ ]
       && selected inner == [ "from the holder" ]
       && selected host == [ "from the holder" ]
-      && selected deep == [
-        "from the holder"
-        "from inner"
-      ]
-      && entriesOf deep == [
-        {
-          file = "holder.nix";
-          level = [ ];
-        }
-        {
-          file = "inner.nix";
-          level = [
-            {
-              type = "stub";
-              name = "inner";
-            }
-          ];
-        }
-      ]
+      &&
+        selected deep == [
+          "from the holder"
+          "from inner"
+        ]
+      &&
+        entriesOf deep == [
+          {
+            file = "holder.nix";
+            level = [ ];
+          }
+          {
+            file = "inner.nix";
+            level = [
+              {
+                type = "stub";
+                name = "inner";
+              }
+            ];
+          }
+        ]
       && registry top == { }
       && registry inner == { }
       && registry deep == { };
@@ -3316,43 +3402,47 @@ let
       in
       selected top == [ ]
       && selected top.children.group.layout == [ "for all" ]
-      && selected near == [
-        "for all"
-        "from the holder"
-        "from the group"
-      ]
-      && selected host == [
-        "for all"
-        "from the holder"
-      ]
-      && selected nested == [
-        "for all"
-        "from near"
-      ]
+      &&
+        selected near == [
+          "for all"
+          "from the holder"
+          "from the group"
+        ]
+      &&
+        selected host == [
+          "for all"
+          "from the holder"
+        ]
+      &&
+        selected nested == [
+          "for all"
+          "from near"
+        ]
       && selected nestedDeeper == [ "for all" ]
       && near.class == "stub"
-      && entriesOf near == [
-        {
-          file = "all.nix";
-          level = [ ];
-          nearest = false;
-        }
-        {
-          file = "holder.nix";
-          level = [ ];
-          nearest = true;
-        }
-        {
-          file = "group.nix";
-          level = [
-            {
-              type = "group";
-              name = "layout";
-            }
-          ];
-          nearest = true;
-        }
-      ];
+      &&
+        entriesOf near == [
+          {
+            file = "all.nix";
+            level = [ ];
+            nearest = false;
+          }
+          {
+            file = "holder.nix";
+            level = [ ];
+            nearest = true;
+          }
+          {
+            file = "group.nix";
+            level = [
+              {
+                type = "group";
+                name = "layout";
+              }
+            ];
+            nearest = true;
+          }
+        ];
 
     # A deferred child is held under its integration as an entry: its
     # name, type, class and `finalize`, nothing evaluated. The parent's
@@ -3440,10 +3530,11 @@ let
           "nearest"
         ]
       && finalized.argsNeeded.db.key.cacheable
-      && finalized.argsSource [
-        "db"
-        "key"
-      ] == "given db.key"
+      &&
+        finalized.argsSource [
+          "db"
+          "key"
+        ] == "given db.key"
       && finalized.discoverArgs { system = "x86_64-linux"; } == null
       && partial.outputs.marker == "10.0.0.6"
       && throws partial.value.config.key
@@ -3467,29 +3558,32 @@ let
           dependencies = { };
           name = "probe-project";
         };
-        entry = composed.caisson-core.deferChild {
-          name = "member";
-          parent = composed.caisson-core.libManifest;
-        } (
-          composed.caisson-core.mkDeferredConfiguration {
-            type = "stub";
-            configuration =
-              {
-                name,
-                parent,
-                args,
-              }:
-              stubIntegration "stub" composed (_lib: {
-                marker = args.more.second or "none";
-                extra = args.extra or null;
-                argsNeeded = {
-                  first = composed.caisson-core.mkArg { };
-                  more = if args.first == 1 then { second = composed.caisson-core.mkArg { }; } else { };
-                };
-                discoverArgs = { system }: "${name} under ${parent.type} for ${system}";
-              }) { inherit name parent; };
-          }
-        );
+        entry =
+          composed.caisson-core.deferChild
+            {
+              name = "member";
+              parent = composed.caisson-core.libManifest;
+            }
+            (
+              composed.caisson-core.mkDeferredConfiguration {
+                type = "stub";
+                configuration =
+                  {
+                    name,
+                    parent,
+                    args,
+                  }:
+                  stubIntegration "stub" composed (_lib: {
+                    marker = args.more.second or "none";
+                    extra = args.extra or null;
+                    argsNeeded = {
+                      first = composed.caisson-core.mkArg { };
+                      more = if args.first == 1 then { second = composed.caisson-core.mkArg { }; } else { };
+                    };
+                    discoverArgs = { system }: "${name} under ${parent.type} for ${system}";
+                  }) { inherit name parent; };
+              }
+            );
         finalize =
           args:
           entry.finalize {
@@ -3510,10 +3604,12 @@ let
       # declares args beneath it, fails with an error that names its
       # path, which `builtins.tryEval` catches. The error of `//` on a
       # string would abort the whole suite instead.
-      && throws (finalize {
-        first = 1;
-        more = "two";
-      }).outputs.marker
+      &&
+        throws
+          (finalize {
+            first = 1;
+            more = "two";
+          }).outputs.marker
       && throws (finalize "all").outputs.marker
       && given.discoverArgs { system = "x86_64-linux"; } == "member under lib for x86_64-linux";
 
@@ -3669,20 +3765,21 @@ let
       && inside.crossChildLevelPath == null
       && top.children.stub.outside.crossChildLevelPath == [ ]
       && !top.children.stub.outside.crossChildLevel.childless
-      && inside.children.group.on.children.stub.deep.crossChildLevelPath == [
-        {
-          type = "group";
-          name = "off";
-        }
-        {
-          type = "stub";
-          name = "inside";
-        }
-        {
-          type = "group";
-          name = "on";
-        }
-      ];
+      &&
+        inside.children.group.on.children.stub.deep.crossChildLevelPath == [
+          {
+            type = "group";
+            name = "off";
+          }
+          {
+            type = "stub";
+            name = "inside";
+          }
+          {
+            type = "group";
+            name = "on";
+          }
+        ];
 
     # A false through `forDirectChildren` beats a true through
     # `forNearestChildren`, and a false through `forNearestChildren`
@@ -3722,12 +3819,13 @@ let
       # so beneath it the true through `forChildren` is in force.
       && direct.children.stub.below.crossChildLevelPath == [ ]
       && top.children.group.near.children.stub.nearest.crossChildLevel == null
-      && top.children.group.both.children.stub.child.crossChildLevelPath == [
-        {
-          type = "group";
-          name = "both";
-        }
-      ];
+      &&
+        top.children.group.both.children.stub.child.crossChildLevelPath == [
+          {
+            type = "group";
+            name = "both";
+          }
+        ];
 
     # `elide` keeps, of each path, its last segment and the segments
     # where paths that end in the same name fork. A name that is alone
@@ -3743,188 +3841,196 @@ let
         structural = segment "structural";
       in
       core.elide [ ] == [ ]
-      && core.elide [
-        [
-          (system "x86_64-linux")
-          (nixos "hostname1")
+      &&
+        core.elide [
+          [
+            (system "x86_64-linux")
+            (nixos "hostname1")
+          ]
+          [
+            (system "x86_64-linux")
+            (nixos "hostname2")
+          ]
+          [
+            (system "aarch64-linux")
+            (nixos "hostname2")
+          ]
+        ] == [
+          [ "hostname1" ]
+          [
+            "x86_64-linux"
+            "hostname2"
+          ]
+          [
+            "aarch64-linux"
+            "hostname2"
+          ]
         ]
-        [
-          (system "x86_64-linux")
-          (nixos "hostname2")
-        ]
-        [
-          (system "aarch64-linux")
-          (nixos "hostname2")
-        ]
-      ] == [
-        [ "hostname1" ]
-        [
-          "x86_64-linux"
-          "hostname2"
-        ]
-        [
-          "aarch64-linux"
-          "hostname2"
-        ]
-      ]
       # A shared prefix and a segment on which no paths diverge never
       # appear.
-      && core.elide [
-        [
-          (nixos "hostname2")
-          (system "x86_64-linux")
-          (structural "sub")
-          (home "user")
+      &&
+        core.elide [
+          [
+            (nixos "hostname2")
+            (system "x86_64-linux")
+            (structural "sub")
+            (home "user")
+          ]
+          [
+            (nixos "hostname2")
+            (system "aarch64-linux")
+            (structural "sub")
+            (home "user")
+          ]
+        ] == [
+          [
+            "x86_64-linux"
+            "user"
+          ]
+          [
+            "aarch64-linux"
+            "user"
+          ]
         ]
-        [
-          (nixos "hostname2")
-          (system "aarch64-linux")
-          (structural "sub")
-          (home "user")
-        ]
-      ] == [
-        [
-          "x86_64-linux"
-          "user"
-        ]
-        [
-          "aarch64-linux"
-          "user"
-        ]
-      ]
       # Names that do not collide gain nothing, though their paths
       # differ.
-      && core.elide [
-        [
-          (structural "top")
-          (structural "a")
-          (nixos "laptop")
+      &&
+        core.elide [
+          [
+            (structural "top")
+            (structural "a")
+            (nixos "laptop")
+          ]
+          [
+            (structural "top")
+            (structural "b")
+            (nixos "desktop")
+          ]
+        ] == [
+          [ "laptop" ]
+          [ "desktop" ]
         ]
-        [
-          (structural "top")
-          (structural "b")
-          (nixos "desktop")
-        ]
-      ] == [
-        [ "laptop" ]
-        [ "desktop" ]
-      ]
       # A fork between branches that hold a name under several types
       # keeps the type.
-      && core.elide [
-        [
-          (nixos "nas")
-          (home "alice")
+      &&
+        core.elide [
+          [
+            (nixos "nas")
+            (home "alice")
+          ]
+          [
+            (segment "colmena" "nas")
+            (home "alice")
+          ]
+        ] == [
+          [
+            "nixos/nas"
+            "alice"
+          ]
+          [
+            "colmena/nas"
+            "alice"
+          ]
         ]
-        [
-          (segment "colmena" "nas")
-          (home "alice")
-        ]
-      ] == [
-        [
-          "nixos/nas"
-          "alice"
-        ]
-        [
-          "colmena/nas"
-          "alice"
-        ]
-      ]
       # A fork inside a branch is kept beside the fork above it.
-      && core.elide [
-        [
-          (system "x86_64-linux")
-          (nixos "hostname1")
-          (home "user")
+      &&
+        core.elide [
+          [
+            (system "x86_64-linux")
+            (nixos "hostname1")
+            (home "user")
+          ]
+          [
+            (system "x86_64-linux")
+            (nixos "hostname2")
+            (home "user")
+          ]
+          [
+            (system "aarch64-linux")
+            (nixos "hostname2")
+            (home "user")
+          ]
+        ] == [
+          [
+            "x86_64-linux"
+            "hostname1"
+            "user"
+          ]
+          [
+            "x86_64-linux"
+            "hostname2"
+            "user"
+          ]
+          [
+            "aarch64-linux"
+            "user"
+          ]
         ]
-        [
-          (system "x86_64-linux")
-          (nixos "hostname2")
-          (home "user")
-        ]
-        [
-          (system "aarch64-linux")
-          (nixos "hostname2")
-          (home "user")
-        ]
-      ] == [
-        [
-          "x86_64-linux"
-          "hostname1"
-          "user"
-        ]
-        [
-          "x86_64-linux"
-          "hostname2"
-          "user"
-        ]
-        [
-          "aarch64-linux"
-          "user"
-        ]
-      ]
       # Where several segments would tell paths apart, the fork is the
       # segment nearest the top: the widest scope that separates them.
       # The segments beneath it differ too and are left out.
-      && core.elide [
-        [
-          (structural "a")
-          (structural "x")
-          (nixos "host-1")
+      &&
+        core.elide [
+          [
+            (structural "a")
+            (structural "x")
+            (nixos "host-1")
+          ]
+          [
+            (structural "b")
+            (structural "y")
+            (nixos "host-1")
+          ]
+          [
+            (structural "a")
+            (structural "x")
+            (nixos "host-2")
+          ]
+        ] == [
+          [
+            "a"
+            "host-1"
+          ]
+          [
+            "b"
+            "host-1"
+          ]
+          [ "host-2" ]
         ]
-        [
-          (structural "b")
-          (structural "y")
-          (nixos "host-1")
-        ]
-        [
-          (structural "a")
-          (structural "x")
-          (nixos "host-2")
-        ]
-      ] == [
-        [
-          "a"
-          "host-1"
-        ]
-        [
-          "b"
-          "host-1"
-        ]
-        [ "host-2" ]
-      ]
       # The same holds where the segments beneath the fork are
       # systems: a name in two groups, each at another system, is told
       # apart by the group, and the system is left out.
-      && core.elide [
-        [
-          (structural "a")
-          (system "x86_64-linux")
-          (nixos "host-1")
+      &&
+        core.elide [
+          [
+            (structural "a")
+            (system "x86_64-linux")
+            (nixos "host-1")
+          ]
+          [
+            (structural "b")
+            (system "aarch64-linux")
+            (nixos "host-1")
+          ]
+        ] == [
+          [
+            "a"
+            "host-1"
+          ]
+          [
+            "b"
+            "host-1"
+          ]
         ]
-        [
-          (structural "b")
-          (system "aarch64-linux")
-          (nixos "host-1")
-        ]
-      ] == [
-        [
-          "a"
-          "host-1"
-        ]
-        [
-          "b"
-          "host-1"
-        ]
-      ]
       # Equal paths stay equal, for whoever publishes them to report.
-      && core.elide [
-        [ (nixos "twin") ]
-        [ (nixos "twin") ]
-      ] == [
-        [ "twin" ]
-        [ "twin" ]
-      ];
+      &&
+        core.elide [
+          [ (nixos "twin") ]
+          [ (nixos "twin") ]
+        ] == [
+          [ "twin" ]
+          [ "twin" ]
+        ];
 
     # What `mkConfiguration` returns is a configuration, a function of
     # exactly `{ name, parent }`, so a parent finalizes it as it
@@ -3961,7 +4067,11 @@ let
       && recorded.outputs == { }
       && child.name == "declared"
       && child.nearest.stub.name == "probe-project"
-      && throws (composed.caisson-core.finalizeTop (configuration { children = { }; }))._type
+      &&
+        throws
+          (composed.caisson-core.finalizeTop (configuration {
+            children = { };
+          }))._type
       && throws (composed.caisson-core.finalizeTop { })
       && throws (core.finalizeTop (configuration { }));
 
@@ -4064,10 +4174,11 @@ let
       in
       composed.caisson-core.strings == "replaced"
       && builtins.isAttrs composed.coreSeen.caisson-core.strings
-      && builtins.map (d: d.key) stringsDefiners == [
-        "caisson-core/strings"
-        "caisson-core/strings"
-      ]
+      &&
+        builtins.map (d: d.key) stringsDefiners == [
+          "caisson-core/strings"
+          "caisson-core/strings"
+        ]
       && (builtins.elemAt stringsDefiners 1).value == "replaced";
 
     # A registry function takes its reader from the library it is
@@ -4129,28 +4240,31 @@ let
         other = false;
         added = false;
       }
-      && marks (compose {
-        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
-      }) == {
-        default = false;
-        other = true;
-        added = false;
-      }
-      && marks (compose {
-        extraLibOverlayImports = _lib: [ (marking "added") ];
-      }) == {
-        default = true;
-        other = false;
-        added = true;
-      }
-      && marks (compose {
-        libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
-        extraLibOverlayImports = _lib: [ (marking "added") ];
-      }) == {
-        default = false;
-        other = true;
-        added = true;
-      }
+      &&
+        marks (compose {
+          libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
+        }) == {
+          default = false;
+          other = true;
+          added = false;
+        }
+      &&
+        marks (compose {
+          extraLibOverlayImports = _lib: [ (marking "added") ];
+        }) == {
+          default = true;
+          other = false;
+          added = true;
+        }
+      &&
+        marks (compose {
+          libOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays.other ];
+          extraLibOverlayImports = _lib: [ (marking "added") ];
+        }) == {
+          default = false;
+          other = true;
+          added = true;
+        }
       && throws (compose {
         extraLibOverlayImports = [ ];
       });
@@ -4203,24 +4317,28 @@ let
         localDefault = true;
         localExtra = false;
       }
-      && marks (compose {
-        extraLibOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays."dep/extra" ];
-      }) == {
-        depCore = true;
-        depDefault = true;
-        depExtra = true;
-        localCore = true;
-        localDefault = true;
-        localExtra = false;
-      }
-      && marks (compose { libOverlayImports = _lib: [ ]; }) == {
-        depCore = true;
-        depDefault = false;
-        depExtra = false;
-        localCore = true;
-        localDefault = false;
-        localExtra = false;
-      };
+      &&
+        marks (compose {
+          extraLibOverlayImports = lib: [ lib.caisson-core.libManifest.libOverlays."dep/extra" ];
+        }) == {
+          depCore = true;
+          depDefault = true;
+          depExtra = true;
+          localCore = true;
+          localDefault = true;
+          localExtra = false;
+        }
+      &&
+        marks (compose {
+          libOverlayImports = _lib: [ ];
+        }) == {
+          depCore = true;
+          depDefault = false;
+          depExtra = false;
+          localCore = true;
+          localDefault = false;
+          localExtra = false;
+        };
 
     # The manifest records how the composition selected its lib
     # overlays: the act, the entries named `core` and `default` with
@@ -4304,10 +4422,11 @@ let
         "base"
         "top"
       ]
-      && builtins.map (d: d.value) greeting == [
-        "from base"
-        "from top"
-      ]
+      &&
+        builtins.map (d: d.value) greeting == [
+          "from base"
+          "from top"
+        ]
       && composed.probe.greeting == "from top"
       && builtins.all (
         d: d.position.file == toString ./fixtures/history-overlays + "/${d.key}/default.nix"
@@ -4339,7 +4458,12 @@ let
     # punctuation is accepted.
     lifecycleProjectNameMustFitTheKeys =
       let
-        named = name: core.mkLib { dependencies = { }; inherit name; };
+        named =
+          name:
+          core.mkLib {
+            dependencies = { };
+            inherit name;
+          };
         consumed =
           name:
           builtins.attrNames
@@ -4406,13 +4530,14 @@ let
         y = second;
       })
       # The same project listed under two names.
-      && registryOf (listing {
-        x = first;
-        y = projectAt "/probe-first" "shared";
-      }) == [
-        "x/service"
-        "y/service"
-      ]
+      &&
+        registryOf (listing {
+          x = first;
+          y = projectAt "/probe-first" "shared";
+        }) == [
+          "x/service"
+          "y/service"
+        ]
       # Two projects that declare one name and have no source to compare.
       && refusal (listing {
         x = projectAt null "shared";
@@ -4431,22 +4556,23 @@ let
       && refusal (listing { shared = projectAt "/probe-second" null; } // { name = "shared"; })
       # Projects that declare different names, and projects that declare
       # none listed under different names, are accepted.
-      && registryOf (
-        listing {
-          x = first;
-          y = projectAt "/probe-second" "other";
-          z = projectAt null null;
-          w = projectAt null null;
-        }
-        // {
-          name = "reader";
-        }
-      ) == [
-        "w/service"
-        "x/service"
-        "y/service"
-        "z/service"
-      ];
+      &&
+        registryOf (
+          listing {
+            x = first;
+            y = projectAt "/probe-second" "other";
+            z = projectAt null null;
+            w = projectAt null null;
+          }
+          // {
+            name = "reader";
+          }
+        ) == [
+          "w/service"
+          "x/service"
+          "y/service"
+          "z/service"
+        ];
 
     # A project that declares no name keys its modules by the name it is
     # listed under. `mkLib` refuses such a project listed under two
@@ -4456,20 +4582,18 @@ let
     # declares a name listed under two names from the same source.
     lifecycleUnnamedProjectListedOnce =
       let
-        projectAt =
-          source: name:
-          {
-            outPath = source;
-            caisson.manifest = {
-              _type = "caisson-manifest";
-              outputs.exports = {
-                libOverlays = { };
-                pkgOverlays = { };
-                modules.nixos.service = { };
-              };
-            }
-            // (if name == null then { } else { inherit name; });
-          };
+        projectAt = source: name: {
+          outPath = source;
+          caisson.manifest = {
+            _type = "caisson-manifest";
+            outputs.exports = {
+              libOverlays = { };
+              pkgOverlays = { };
+              modules.nixos.service = { };
+            };
+          }
+          // (if name == null then { } else { inherit name; });
+        };
         registryOf =
           projects:
           builtins.attrNames
@@ -4489,20 +4613,22 @@ let
         z = projectAt "/probe-second" "other";
       }
       && registryOf { x = projectAt "/probe-first" null; } == [ "x/service" ]
-      && registryOf {
-        x = projectAt "/probe-first" null;
-        y = projectAt "/probe-second" null;
-      } == [
-        "x/service"
-        "y/service"
-      ]
-      && registryOf {
-        x = projectAt "/probe-first" "shared";
-        y = projectAt "/probe-first" "shared";
-      } == [
-        "x/service"
-        "y/service"
-      ];
+      &&
+        registryOf {
+          x = projectAt "/probe-first" null;
+          y = projectAt "/probe-second" null;
+        } == [
+          "x/service"
+          "y/service"
+        ]
+      &&
+        registryOf {
+          x = projectAt "/probe-first" "shared";
+          y = projectAt "/probe-first" "shared";
+        } == [
+          "x/service"
+          "y/service"
+        ];
 
     # `defaultEcosystemSrc` is a selection from the tree's dependencies: the
     # manifest holds what it selected, by ecosystem.
@@ -4577,10 +4703,11 @@ let
         inherit dependencies;
         selection = dependencies: dependencies.first;
       } == "first"
-      && core.selectedSourceName {
-        inherit dependencies;
-        selection = dependencies: { outPath = "${dependencies.first}/lib"; };
-      } == null;
+      &&
+        core.selectedSourceName {
+          inherit dependencies;
+          selection = dependencies: { outPath = "${dependencies.first}/lib"; };
+        } == null;
 
     # `namePathOf` gives the `{ type, name }` of each manifest beneath
     # the top down to the one asked about. A lib, a system and the top
@@ -4615,16 +4742,17 @@ let
       in
       core.namePathOf lib == [ ]
       && core.namePathOf top == [ ]
-      && core.namePathOf machine == [
-        {
-          type = "system";
-          name = "x86_64-linux";
-        }
-        {
-          type = "nixos";
-          name = "laptop";
-        }
-      ];
+      &&
+        core.namePathOf machine == [
+          {
+            type = "system";
+            name = "x86_64-linux";
+          }
+          {
+            type = "nixos";
+            name = "laptop";
+          }
+        ];
 
     lifecycleInjectedMkLibIsTheSameMkLib =
       let
@@ -4760,7 +4888,9 @@ let
             inherit dep;
           };
           libOverlays = lib: {
-            local = lib.caisson-core.mkLibOverlay ({ ... }: { overlay = _final: _prev: { fromLocal = true; }; });
+            local = lib.caisson-core.mkLibOverlay (
+              { ... }: { overlay = _final: _prev: { fromLocal = true; }; }
+            );
           };
           # Per-item choice over the combined dictionary: prefixed
           # project names beside local short names.
@@ -4827,9 +4957,10 @@ let
       registry."dep/greeter".project == "dep"
       && registry.local.project == null
       && registry."caisson-core/compose".project == "caisson-core"
-      && builtins.filter (name: registry.${name}.project == null) (builtins.attrNames registry) == [
-        "local"
-      ];
+      &&
+        builtins.filter (name: registry.${name}.project == null) (builtins.attrNames registry) == [
+          "local"
+        ];
 
     # Beside the module dictionary, the project each module came from; a
     # local registration that shadows a project's entry is local.
@@ -4875,18 +5006,20 @@ let
           dependencies = { };
           projects = 42;
         }).caisson-core.libManifest
-      && throws
-        (core.mkLib {
-          dependencies.dep = projectTree;
-          projects = {
-            dep = projectTree;
-          };
-        }).caisson-core.libManifest
-      && throws
-        (core.mkLib {
-          dependencies = { };
-          projects = _dependencies: 42;
-        }).caisson-core.libManifest;
+      &&
+        throws
+          (core.mkLib {
+            dependencies.dep = projectTree;
+            projects = {
+              dep = projectTree;
+            };
+          }).caisson-core.libManifest
+      &&
+        throws
+          (core.mkLib {
+            dependencies = { };
+            projects = _dependencies: 42;
+          }).caisson-core.libManifest;
 
     # `projects` receives the dependencies `mkLib` was given, as
     # `defaultEcosystemSrc` does, and selects from them.
@@ -5044,24 +5177,27 @@ let
       && recorded.caisson.upgrade.args == { }
       && recorded.caisson.upgrade.position.file == here.file
       && recorded.caisson.upgrade.position.line < here.line
-      && builtins.attrNames recorded.caisson.upgrade.position == [
-        "file"
-        "line"
-      ]
+      &&
+        builtins.attrNames recorded.caisson.upgrade.position == [
+          "file"
+          "line"
+        ]
       && recorded.colmena.upgrade.updater == "tag"
-      && recorded.colmena.upgrade.args == {
-        pattern = "^v[0-9]+$";
-        upperBound = 2;
-        ratio = 0.5;
-        prerelease = false;
-      }
+      &&
+        recorded.colmena.upgrade.args == {
+          pattern = "^v[0-9]+$";
+          upperBound = 2;
+          ratio = 0.5;
+          prerelease = false;
+        }
       && recorded.colmena.upgrade.position.file == here.file
       && recorded.colmena.upgrade.position.line > recorded.caisson.upgrade.position.line
-      && recorded.nixpkgs.upgrade == {
-        updater = "native";
-        args = { };
-        position = null;
-      }
+      &&
+        recorded.nixpkgs.upgrade == {
+          updater = "native";
+          args = { };
+          position = null;
+        }
       && recorded.nixpkgs.pin.system == "flake"
       && recorded.nixpkgs.outPath == ./fixtures/pins-plain-dir
       && recorded.bare == ./fixtures/lib-stub;
@@ -5144,12 +5280,24 @@ let
         type = "derivation";
         outPath = "/x";
       })
-      && refused (withArgs { run = _: "code"; })
-      && refused (withArgs { program = ./fixtures/lib-stub; })
-      && refused (withArgs { program = withStorePath; })
-      && refused (withArgs { list = [ "a" ]; })
-      && refused (withArgs { nested.pattern = "x"; })
-      && refused (withArgs { missing = null; })
+      && refused (withArgs {
+        run = _: "code";
+      })
+      && refused (withArgs {
+        program = ./fixtures/lib-stub;
+      })
+      && refused (withArgs {
+        program = withStorePath;
+      })
+      && refused (withArgs {
+        list = [ "a" ];
+      })
+      && refused (withArgs {
+        nested.pattern = "x";
+      })
+      && refused (withArgs {
+        missing = null;
+      })
       && !(refused null)
       && !(refused { })
       && !(refused (withArgs { }));
@@ -5162,7 +5310,8 @@ let
         libOverlays = lib: {
           lib-from-source = lib.caisson-core.mkLibOverlay ./fixtures/lib-from-source;
         };
-      }).stubIncrement 1 == 2;
+      }).stubIncrement
+        1 == 2;
 
   };
 
