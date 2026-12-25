@@ -46,19 +46,22 @@
 # silently vanish from a registry. Listing the directory does not
 # throw: what reads no stray entry evaluates, and what reads every
 # entry fails. The first level of a modules directory is the class,
-# whatever its name. A tree with another
-# layout registers by hand.
+# whatever its name. A stray entry at that level is listed as a class
+# that holds one entry, under the same name, which throws when it is
+# read, so listing the classes and their entries does not throw
+# either. A tree with another layout registers by hand.
 { ... }:
 let
 
   # What an entry of a directory being read is, for the messages.
   entryRule = "a directory that holds a default.nix, or a symlink to such a directory";
 
-  # The subdirectories of `dir`, name -> path; any other entry throws
-  # when its value is read. A `dir` that does not exist has none.
-  # `holds` says what each entry is, for the message.
+  # The subdirectories of `dir`, name -> path; any other entry is
+  # `stray` applied to its name and the error that reading it raises.
+  # A `dir` that does not exist has none. `holds` says what each entry
+  # is, for the message.
   subdirectoriesOf =
-    what: holds: dir:
+    what: holds: stray: dir:
     if !builtins.pathExists dir then
       { }
     else
@@ -67,14 +70,20 @@ let
         if type == "directory" || type == "symlink" then
           dir + "/${name}"
         else
-          builtins.throw ''
-            caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` is ${
-              if type == "regular" then "a file" else "neither a directory nor a file"
-            }.
-            Each entry of the directory is ${holds}.
-            Move `${name}` out of the directory, or register the entries by hand.
-          ''
+          stray name (
+            builtins.throw ''
+              caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` is ${
+                if type == "regular" then "a file" else "neither a directory nor a file"
+              }.
+              Each entry of the directory is ${holds}.
+              Move `${name}` out of the directory, or register the entries by hand.
+            ''
+          )
       ) (builtins.readDir dir);
+
+  # A stray entry of a directory of entries: the error itself, which
+  # is raised when the entry is read.
+  strayEntry = _name: error: error;
 
   # The entries of `dir`, name -> path: every subdirectory holding a
   # default.nix; a subdirectory without a default.nix throws when its
@@ -92,7 +101,14 @@ let
           Add a default.nix to `${name}`, move `${name}` out of the directory, or register the
           entries by hand.
         ''
-    ) (subdirectoriesOf what entryRule dir);
+    ) (subdirectoriesOf what entryRule strayEntry dir);
+
+  # A stray entry of a modules directory, where each entry is a class:
+  # a class that holds one entry, under the name of the stray entry,
+  # which raises the error when it is read. The classes are listed
+  # without reading their entries, as the entries of a class are, so
+  # what reads no stray entry evaluates.
+  strayClass = name: error: { ${name} = error; };
 
   mkModules =
     composedLib: dir:
@@ -102,11 +118,15 @@ let
     builtins.mapAttrs
       (
         class: classDir:
-        builtins.mapAttrs (_name: path: mkModuleOf class path) (entriesOf "mkModules" classDir)
+        if builtins.isAttrs classDir then
+          classDir
+        else
+          builtins.mapAttrs (_name: path: mkModuleOf class path) (entriesOf "mkModules" classDir)
       )
       (
         subdirectoriesOf "mkModules"
           "the directory of a class, or a symlink to one, which holds the modules of the class, each ${entryRule}"
+          strayClass
           dir
       );
 
