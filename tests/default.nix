@@ -4199,6 +4199,31 @@ let
         }
       );
 
+    # A project name is a part of the keys of the project's entries,
+    # `modules.<class>.<name>@<project>` and `<project>/<name>`, so
+    # `mkLib` refuses a `name`, and the name of a project `projects`
+    # returns, that is empty or holds `@` or `/`. A name with other
+    # punctuation is accepted.
+    lifecycleProjectNameMustFitTheKeys =
+      let
+        named = name: core.mkLib { dependencies = { }; inherit name; };
+        consumed =
+          name:
+          builtins.attrNames
+            (core.mkLib {
+              dependencies.dep = projectTree;
+              projects = dependencies: { ${name} = import dependencies.dep; };
+            }).caisson-core.libManifest.modules.nixos;
+      in
+      throws (named "acme@corp")
+      && throws (named "acme/gaming")
+      && throws (named "")
+      && !throws (named "my-project.v2_x+y")
+      && throws (consumed "acme@corp")
+      && throws (consumed "acme/gaming")
+      && throws (consumed "")
+      && !throws (consumed "my-dep.v2_x+y");
+
     # `defaultEcosystemSrc` is a selection from the tree's dependencies: the
     # manifest holds what it selected, by ecosystem.
     lifecycleEcosystemDeclarationsJoinTheManifest =
