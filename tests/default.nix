@@ -625,6 +625,139 @@ let
           "test.r"
         ];
 
+    # The graph of sharedImportsAreWalkedOnce, 16 levels deep, with the
+    # two entries of the bottom level importing each other. Each entry
+    # is still walked once, so this evaluates at once. The bottom pair is placed in
+    # post-order: `test.a0`, reached first, after `test.b0`.
+    cycleBelowSharedImportsIsWalkedOnce =
+      let
+        depth = 16;
+        levels = builtins.genList (i: {
+          a = mk i "a";
+          b = mk i "b";
+        }) (depth + 1);
+        mk =
+          i: name:
+          entry "test.${name}${toString i}" (
+            if i > 0 then
+              [
+                (builtins.elemAt levels (i - 1)).a
+                (builtins.elemAt levels (i - 1)).b
+              ]
+            else
+              [ (builtins.elemAt levels 0).${if name == "a" then "b" else "a"} ]
+          ) (_final: _prev: { });
+        r = compose {
+          entries = [
+            (builtins.elemAt levels depth).a
+            (builtins.elemAt levels depth).b
+          ];
+        };
+      in
+      r.meta.order == [
+        "test.b0"
+        "test.a0"
+      ]
+      ++ builtins.concatMap (i: [
+        "test.a${toString i}"
+        "test.b${toString i}"
+      ]) (builtins.genList (i: i + 1) depth);
+
+    # The same graph with every bottom entry importing the first entry
+    # walked, so that every entry is in one cycle.
+    cycleThroughSharedImportsIsWalkedOnce =
+      let
+        depth = 16;
+        levels = builtins.genList (i: {
+          a = mk i "a";
+          b = mk i "b";
+        }) (depth + 1);
+        mk =
+          i: name:
+          entry "test.${name}${toString i}" (
+            if i > 0 then
+              [
+                (builtins.elemAt levels (i - 1)).a
+                (builtins.elemAt levels (i - 1)).b
+              ]
+            else
+              [ (builtins.elemAt levels depth).a ]
+          ) (_final: _prev: { });
+        r = compose { entries = [ (builtins.elemAt levels depth).a ]; };
+      in
+      r.meta.order == builtins.concatMap (i: [
+        "test.a${toString i}"
+        "test.b${toString i}"
+      ]) (builtins.genList (i: i) depth)
+      ++ [ "test.a${toString depth}" ];
+
+    # Keys are placed in the post-order of the walk: each entry after
+    # its imports, in the order it lists them, and a shared import at
+    # its first occurrence.
+    orderWithoutACycleIsThePostOrder =
+      let
+        d = entry "test.d" [ ] (_final: _prev: { });
+        e = entry "test.e" [ ] (_final: _prev: { });
+        b = entry "test.b" [ d ] (_final: _prev: { });
+        c = entry "test.c" [
+          e
+          d
+        ] (_final: _prev: { });
+        a = entry "test.a" [
+          b
+          c
+        ] (_final: _prev: { });
+        f = entry "test.f" [ c ] (_final: _prev: { });
+        r = compose {
+          entries = [
+            a
+            f
+          ];
+        };
+      in
+      r.meta.order == [
+        "test.d"
+        "test.b"
+        "test.e"
+        "test.c"
+        "test.a"
+        "test.f"
+      ];
+
+    # The members of a cycle are placed in the same post-order: an
+    # import whose key is on the path places nothing, so the member
+    # reached first is placed after the members it reaches.
+    orderWithACycleIsThePostOrder =
+      let
+        d = entry "test.d" [ ] (_final: _prev: { });
+        a = entry "test.a" [
+          b
+          c
+        ] (_final: _prev: { });
+        b = entry "test.b" [
+          c
+          a
+        ] (_final: _prev: { });
+        c = entry "test.c" [
+          b
+          d
+        ] (_final: _prev: { });
+        e = entry "test.e" [ c ] (_final: _prev: { });
+        r = compose {
+          entries = [
+            e
+            a
+          ];
+        };
+      in
+      r.meta.order == [
+        "test.a"
+        "test.b"
+        "test.d"
+        "test.c"
+        "test.e"
+      ];
+
     keylessAppliesAfterKeyedWorld =
       let
         keyed = entry "test.keyed" [ ] (_final: _prev: { fromKeyed = true; });
