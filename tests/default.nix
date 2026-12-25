@@ -4448,6 +4448,62 @@ let
         "z/service"
       ];
 
+    # A project that declares no name keys its modules by the name it is
+    # listed under. `mkLib` refuses such a project listed under two
+    # names from the same source, whose modules would take a key for
+    # each name. It accepts the project listed once, projects that
+    # declare no name from different sources, and a project that
+    # declares a name listed under two names from the same source.
+    lifecycleUnnamedProjectListedOnce =
+      let
+        projectAt =
+          source: name:
+          {
+            outPath = source;
+            caisson.manifest = {
+              _type = "caisson-manifest";
+              outputs.exports = {
+                libOverlays = { };
+                pkgOverlays = { };
+                modules.nixos.service = { };
+              };
+            }
+            // (if name == null then { } else { inherit name; });
+          };
+        registryOf =
+          projects:
+          builtins.attrNames
+            (core.mkLib {
+              dependencies = { };
+              projects = _dependencies: projects;
+            }).caisson-core.libManifest.modules.nixos;
+        refusal = projects: !(builtins.tryEval (registryOf projects)).success;
+      in
+      refusal {
+        x = projectAt "/probe-first" null;
+        y = projectAt "/probe-first" null;
+      }
+      && refusal {
+        x = projectAt "/probe-first" null;
+        y = projectAt "/probe-first" null;
+        z = projectAt "/probe-second" "other";
+      }
+      && registryOf { x = projectAt "/probe-first" null; } == [ "x/service" ]
+      && registryOf {
+        x = projectAt "/probe-first" null;
+        y = projectAt "/probe-second" null;
+      } == [
+        "x/service"
+        "y/service"
+      ]
+      && registryOf {
+        x = projectAt "/probe-first" "shared";
+        y = projectAt "/probe-first" "shared";
+      } == [
+        "x/service"
+        "y/service"
+      ];
+
     # `defaultEcosystemSrc` is a selection from the tree's dependencies: the
     # manifest holds what it selected, by ecosystem.
     lifecycleEcosystemDeclarationsJoinTheManifest =
