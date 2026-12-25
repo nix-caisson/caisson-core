@@ -2295,6 +2295,11 @@ let
         # here: a listed project closes over the dependencies it pins, and
         # a project of the same name at another revision is the same
         # project, whose modules share their keys.
+        #
+        # A project that declares no name, listed under two names from
+        # the same source, is refused too. Its modules would take one key
+        # for each name it is listed under, and an entry selected under
+        # both names would be imported twice.
         sharingNoProjectKey =
           selected:
           let
@@ -2333,6 +2338,11 @@ let
               builtins.filter (key: builtins.length (sharing key) > 1) keys
             );
             withThisName = if name == null then [ ] else sharing name;
+            unnamedFrom =
+              source: builtins.filter (entry: !entry.declared && entry.source == source) entries;
+            unnamedTwice = builtins.filter (entry: builtins.length (unnamedFrom entry.source) > 1) (
+              builtins.filter (entry: !entry.declared && entry.source != null) entries
+            );
             describe =
               entry:
               if entry.declared then
@@ -2366,6 +2376,20 @@ let
               Projects listed under several names are one project when each has a
               source, the `root` of its manifest or its `outPath`, and the sources are
               the same. Rename one of the projects, or list one of them.
+            ''
+          else if unnamedTwice != [ ] then
+            let
+              group = unnamedFrom (builtins.head unnamedTwice).source;
+            in
+            builtins.throw ''
+              mkLib: `projects` lists one project, from the source
+              ${(builtins.head group).source}, under several names, and it declares no name:
+              ${builtins.concatStringsSep "\n" (builtins.map (entry: "- `${entry.listedAs}`") group)}
+              A project that declares no name keys its modules by the name it is listed
+              under, so each of its modules would take one key for each of these names.
+              The module system imports a module once for each key, so an entry selected
+              under two of these names would be imported twice.
+              Give the project a `name` in its `mkLib`, or list it once.
             ''
           else
             selected;
