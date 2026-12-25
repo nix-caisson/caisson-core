@@ -103,6 +103,41 @@ let
   projectKey =
     projectName: key: if builtins.match ".*/.*" key != null then key else "${projectName}/${key}";
 
+  # Why `projectName` cannot name a project, one sentence for each
+  # reason, and none when it can. A project name is a part of the keys
+  # of the project's entries, and those keys are split at `@` and `/`.
+  # `mkLib` refuses a `name`, and a project `projects` returns, whose
+  # name has any of these.
+  projectNameProblems =
+    projectName:
+    let
+      holds = character: builtins.length (builtins.split character projectName) > 1;
+    in
+    (
+      if projectName == "" then
+        [
+          "It is empty. A module of the registry is keyed `modules.<class>.<name>@<project>`, and an empty project in that key is read as no project."
+        ]
+      else
+        [ ]
+    )
+    ++ (
+      if holds "@" then
+        [
+          "It holds `@`. A module of the registry is keyed `modules.<class>.<name>@<project>`, and the project is read as what follows the last `@`."
+        ]
+      else
+        [ ]
+    )
+    ++ (
+      if holds "/" then
+        [
+          "It holds `/`. An entry of a consumed project is named `<project>/<name>`, and a name that holds `/` is read as the name of an entry the project took from another project."
+        ]
+      else
+        [ ]
+    );
+
   # Link a registry: `keyed` holds the entries under their names here,
   # each already keyed with `rekeyEntry`. Every import becomes the
   # entry it stands for: a name, or an entry under a registered key,
@@ -2174,14 +2209,21 @@ let
         # under it. Null when the composition declares none, which
         # leaves such a configuration unnamed.
         name =
-          if rawName == null || builtins.isString rawName then
+          if rawName == null then
             rawName
-          else
+          else if !builtins.isString rawName then
             builtins.throw ''
               mkLib expects `name` to be the string naming the project, which is
               also the namespace it contributes to the composed library (e.g.
               `"my-project"`, read as `lib.my-project`), but got a ${builtins.typeOf rawName}.
-            '';
+            ''
+          else if projectNameProblems rawName != [ ] then
+            builtins.throw ''
+              mkLib: `name` is ${builtins.toJSON rawName}, which cannot name a project.
+              ${builtins.concatStringsSep "\n" (projectNameProblems rawName)}
+            ''
+          else
+            rawName;
 
         # Consumed projects: whole upstream contributions, registered
         # as units, selected from the dependencies by the function
@@ -2204,14 +2246,23 @@ let
           if builtins.isFunction rawProjects then
             let
               selected = rawProjects dependencies;
+              refused = builtins.filter (projectName: projectNameProblems projectName != [ ]) (
+                builtins.attrNames selected
+              );
+              first = builtins.head refused;
             in
-            if builtins.isAttrs selected then
-              selected
-            else
+            if !builtins.isAttrs selected then
               builtins.throw ''
                 mkLib expects `projects` to return an attribute set of the consumed
                 projects keyed by project name, but it returned a ${builtins.typeOf selected}.
               ''
+            else if refused != [ ] then
+              builtins.throw ''
+                mkLib: `projects` returns a project named ${builtins.toJSON first}, which cannot name a project.
+                ${builtins.concatStringsSep "\n" (projectNameProblems first)}
+              ''
+            else
+              selected
           else
             builtins.throw ''
               mkLib expects `projects` to be a function of `dependencies` returning
