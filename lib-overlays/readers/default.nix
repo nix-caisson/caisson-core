@@ -40,10 +40,12 @@
 # composition that registers another `caisson-core/readers` entry gets
 # that entry's readers at every such call site. An entry is a
 # directory holding a default.nix, a symlink to such a directory
-# included. Any other entry of a directory being read is listed under
-# its name and throws when its value is read, with a message that names
-# it and says what the directory may hold, so a stray file cannot
-# silently vanish from a registry. Listing the directory does not
+# included. A symlink is read as what it points to. Any other entry of
+# a directory being read, such as a file, a symlink to a file or a
+# symlink that points to nothing, is listed under its name and throws
+# when its value is read, with a message that names it and says what
+# the directory may hold, so a stray file cannot silently vanish from
+# a registry. Listing the directory does not
 # throw: what reads no stray entry evaluates, and what reads every
 # entry fails. The first level of a modules directory is the class,
 # whatever its name. A stray entry at that level is listed as a class
@@ -56,25 +58,52 @@ let
   # What an entry of a directory being read is, for the messages.
   entryRule = "a directory that holds a default.nix, or a symlink to such a directory";
 
-  # The subdirectories of `dir`, name -> path; any other entry is
-  # `stray` applied to its name and the error that reading it raises.
-  # A `dir` that does not exist has none. `holds` says what each entry
-  # is, for the message.
+  # Whether `path` is a directory, or a symlink to one. `readDir` and
+  # `readFileType` give a symlink as "symlink" whatever it points to;
+  # `pathExists` of a string that ends in a slash holds only for a
+  # directory, and follows symlinks to it.
+  isDirectory = path: builtins.pathExists "${builtins.toString path}/";
+
+  # What an entry of `type`, as `readDir` gives it, at `path` is, for
+  # the messages; null for a directory, or a symlink to one.
+  strayKind =
+    type: path:
+    if type == "directory" then
+      null
+    else if type == "regular" then
+      "a file"
+    else if type == "symlink" then
+      if isDirectory path then null else "a symlink that does not point to a directory"
+    else
+      "neither a directory nor a file";
+
+  # The subdirectories of `dir`, name -> path, a symlink to a directory
+  # included; any other entry is `stray` applied to its name and the
+  # error that reading it raises. A `dir` that does not exist has none,
+  # and a `dir` that is not a directory throws. `holds` says what each
+  # entry is, for the message.
   subdirectoriesOf =
     what: holds: stray: dir:
     if !builtins.pathExists dir then
       { }
+    else if !isDirectory dir then
+      builtins.throw ''
+        caisson-core: ${what} reads `${builtins.toString dir}`, which is not a directory.
+        Move it away, or point ${what} at a directory.
+      ''
     else
       builtins.mapAttrs (
         name: type:
-        if type == "directory" || type == "symlink" then
-          dir + "/${name}"
+        let
+          path = dir + "/${name}";
+          kind = strayKind type path;
+        in
+        if kind == null then
+          path
         else
           stray name (
             builtins.throw ''
-              caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` is ${
-                if type == "regular" then "a file" else "neither a directory nor a file"
-              }.
+              caisson-core: ${what} reads `${builtins.toString dir}`, and its entry `${name}` is ${kind}.
               Each entry of the directory is ${holds}.
               Move `${name}` out of the directory, or register the entries by hand.
             ''

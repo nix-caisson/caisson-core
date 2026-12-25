@@ -1547,6 +1547,40 @@ let
       in
       throws (composed.caisson-core.mkModules ./fixtures/modules-dir-empty-entry);
 
+    # A symlink is read as what it points to, at both levels of a
+    # modules directory: a symlink to a directory is a class or an
+    # entry, and a symlink to a file or to nothing is a stray entry.
+    # Listing the classes and their entries reads none of the stray
+    # entries, and reading each of them throws.
+    readersMkModulesReadsASymlinkAsWhatItPointsTo =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          modules = lib: lib.caisson-core.mkModules ./fixtures/modules-dir-symlinks;
+        };
+        registry = composed.caisson-core.libManifest.modules;
+        listed = builtins.mapAttrs (_: builtins.attrNames) registry;
+        origin = m: (builtins.head m.imports).config.origin;
+      in
+      builtins.deepSeq listed listed == {
+        dangling = [ "dangling" ];
+        flake = [
+          "dangling"
+          "default"
+          "linked"
+          "notes.md"
+        ];
+        linked-class = [ "core" ];
+        "notes.md" = [ "notes.md" ];
+      }
+      && origin registry.flake.default == "flake-default"
+      && origin registry.flake.linked == "generic-core"
+      && origin registry.linked-class.core == "generic-core"
+      && throws registry.flake.dangling
+      && throws registry.flake."notes.md"
+      && throws registry.dangling.dangling
+      && throws registry."notes.md"."notes.md";
+
     # A function whose first argument requires an attribute the closure
     # attrset does not hold is refused with a message, which a caller
     # can catch, for a module, a lib overlay and a package overlay. A
@@ -1594,6 +1628,36 @@ let
     readersMkLibOverlaysRefusesAStrayFile = throws (
       core.mkLibOverlays ./fixtures/lib-overlays-dir-stray
     );
+
+    # A symlink among the entries of an overlays directory is read as
+    # what it points to: a symlink to a directory is an entry, and a
+    # symlink to a file or to nothing is listed and throws when read.
+    readersOverlayReadersReadASymlinkAsWhatItPointsTo =
+      let
+        libOverlays = core.mkLibOverlays ./fixtures/lib-overlays-dir-symlinks;
+        pkgOverlays = core.mkPkgOverlays ./fixtures/lib-overlays-dir-symlinks;
+        names = [
+          "dangling"
+          "default"
+          "helper.nix"
+          "linked"
+        ];
+        reads = registry: builtins.isAttrs registry.default && builtins.isAttrs registry.linked;
+        refuses = registry: throws registry.dangling && throws registry."helper.nix";
+      in
+      builtins.attrNames libOverlays == names
+      && builtins.attrNames pkgOverlays == names
+      && reads libOverlays
+      && reads pkgOverlays
+      && refuses libOverlays
+      && refuses pkgOverlays;
+
+    # A directory to read that is a symlink to a file, or a symlink
+    # that points to nothing, throws when it is listed.
+    readersRefuseADirectoryThatIsNotADirectory =
+      throws (core.mkModules ./fixtures/modules-dir-symlinks/notes.md)
+      && throws (core.mkLibOverlays ./fixtures/modules-dir-symlinks/dangling)
+      && throws (core.mkPkgOverlays ./fixtures/modules-dir-symlinks/flake/notes.md);
 
     # Package overlays: registered in mkLib beside libOverlays, keyed by
     # registry name, recorded in the manifest, applied by nothing here.
