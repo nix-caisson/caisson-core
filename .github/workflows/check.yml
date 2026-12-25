@@ -49,6 +49,9 @@ jobs:
           exit "$status"
       - run: nix flake check -L
       - run: nix eval -f tests summary
+      # The messages of the directory readers, which `tryEval` in the
+      # suite above cannot read.
+      - run: bash tests/reader-messages.sh
   # The slipping downstream run: caisson's pinned-world check, built
   # from caisson's main with this working tree overriding its
   # caisson-core pin. Non-blocking by design: caisson's main is state

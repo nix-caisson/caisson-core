@@ -302,8 +302,12 @@ handed:
   registers another `caisson-core/readers` entry reads its directories
   with that entry.
 - An entry is a directory holding a `default.nix`, or a symlink to
-  such a directory. Anything else in a directory being read is an
-  error, so a stray file cannot silently vanish from a registry.
+  such a directory. Anything else in a directory being read is
+  listed under its name, and reading its value throws an error that
+  names it and says what the directory may hold. Listing the
+  directory does not throw, so an evaluation that reads no stray
+  entry succeeds, and one that reads every entry fails. A stray file
+  cannot silently vanish from a registry.
 - `mkLibOverlays` applies `mkLibOverlay` to each entry, and
   `mkPkgOverlays` applies `mkPkgOverlay`.
 - A directory that does not exist registers nothing: each reader
