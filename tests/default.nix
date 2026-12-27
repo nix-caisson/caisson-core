@@ -4961,6 +4961,38 @@ let
       in
       applied.config.value == 7;
 
+    # A wrapper with `_file` and one entry in `imports` keeps its other
+    # attributes through `importApply` and `mkModule`, which apply to
+    # the entry in `imports` alone.
+    lifecycleWrapperKeepsItsAttributes =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+        };
+        wrapper = inner: {
+          _file = "probe.nix";
+          key = "probe";
+          imports = [ inner ];
+          options.kept = "options";
+          config.kept = "config";
+        };
+        applied = core.importApply (wrapper ({ n }: { config.value = n; })) { n = 7; };
+        closed = composed.caisson-core.mkModule "nixos" (
+          wrapper (closure: {
+            names = builtins.attrNames closure;
+          })
+        );
+        others = module: builtins.removeAttrs module [ "imports" ];
+      in
+      others applied == others (wrapper null)
+      && (builtins.head applied.imports).config.value == 7
+      && others closed == others (wrapper null)
+      &&
+        (builtins.head closed.imports).names == [
+          "closure-lib"
+          "mkModule"
+        ];
+
     lifecycleProjectsRegisterAsUnits =
       let
         dep = {

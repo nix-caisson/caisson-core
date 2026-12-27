@@ -503,6 +503,13 @@ let
       in
       builtins.map (key: walked.winners.${key}.overlay) walked.order;
 
+  # Apply `f` to the module that `module` holds. A module given as a
+  # path is imported, and the result is wrapped as
+  # `{ _file = <path>; imports = [ <result> ]; }`. A wrapper is an
+  # attribute set with `_file` and an `imports` list of one entry, as
+  # the module system and `mkModule` write them: `f` applies to that
+  # entry, and every other attribute of the wrapper, such as `key`,
+  # `options` or `config`, is kept as it is.
   moduleMap =
     f: module:
     (
@@ -519,8 +526,8 @@ let
               && ((builtins.length reifiedModule.imports) == 1)
             )
           then
-            {
-              _file = reifiedModule._file;
+            reifiedModule
+            // {
               imports = builtins.map (m: moduleMap f m) reifiedModule.imports;
             }
           else
