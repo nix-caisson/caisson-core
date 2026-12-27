@@ -2089,10 +2089,15 @@ let
               || (builtins.isString value && !(builtins.hasContext value));
             describe =
               value:
+              let
+                scalar = text: "${text} (${builtins.toJSON value})";
+              in
               if builtins.isString value && builtins.hasContext value then
                 "a string with a store path in it"
-              else if builtins.isString value then
+              else if value == "" then
                 "an empty string"
+              else if builtins.isString value then
+                scalar "a string"
               else if builtins.isFunction value then
                 "a function"
               else if builtins.isAttrs value && value.type or null == "derivation" then
@@ -2100,7 +2105,11 @@ let
               else if builtins.isAttrs value then
                 "an attribute set"
               else if builtins.isInt value then
-                "an integer"
+                scalar "an integer"
+              else if builtins.isFloat value then
+                scalar "a float"
+              else if builtins.isBool value then
+                scalar "a Boolean"
               else if value == null then
                 "null"
               else
