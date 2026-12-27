@@ -1621,7 +1621,10 @@ let
   # the segments where paths that end in the same name fork. Among the
   # paths that end in a name, it drops the prefix they share, keeps the
   # segment at which they first differ, and does the same within each
-  # branch. So a name that is alone stays bare, and names that collide
+  # branch. A path that ends at the fork has no segment there, so it
+  # keeps its last segment alone, and a path beneath it keeps the
+  # segment where it goes on. So a name that is alone stays bare, and
+  # names that collide
   # gain the segments that tell them apart: of the segments that
   # would, the fork is the segment nearest the top, the widest scope
   # that separates them, and what differs beneath it is left out
