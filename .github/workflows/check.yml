@@ -49,9 +49,9 @@ jobs:
           exit "$status"
       - run: nix flake check -L
       - run: nix eval -f tests summary
-      # The messages of the directory readers, which `tryEval` in the
-      # suite above cannot read.
-      - run: bash tests/reader-messages.sh
+      # The messages of refusals, which `tryEval` in the suite above
+      # cannot read.
+      - run: bash tests/messages.sh
       # The evaluation work of compositions whose imports form cycles,
       # which the suite above cannot count.
       - run: bash tests/walk-cost.sh

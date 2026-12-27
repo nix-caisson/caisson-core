@@ -4096,6 +4096,129 @@ let
           [ "twin" ]
         ];
 
+    # A segment kept as its name does not let a path, written out with
+    # `/`, equal a path in another branch whose segment is kept as
+    # `type/name`. The branch whose name would is kept as `type/name`
+    # too, and a branch that clashes with nothing keeps its name.
+    elideWrittenNamesDoNotClash =
+      let
+        segment = type: name: { inherit type name; };
+        nixos = segment "nixos";
+        structural = segment "structural";
+      in
+      core.elide [
+        [
+          (nixos "a")
+          (nixos "h")
+        ]
+        [
+          (structural "a")
+          (nixos "h")
+        ]
+        [
+          (structural "nixos")
+          (structural "a")
+          (nixos "h")
+        ]
+        [
+          (structural "nixos")
+          (structural "b")
+          (nixos "h")
+        ]
+        [
+          (structural "c")
+          (nixos "h")
+        ]
+      ] == [
+        [
+          "nixos/a"
+          "h"
+        ]
+        [
+          "structural/a"
+          "h"
+        ]
+        [
+          "structural/nixos"
+          "a"
+          "h"
+        ]
+        [
+          "structural/nixos"
+          "b"
+          "h"
+        ]
+        [
+          "c"
+          "h"
+        ]
+      ];
+
+    # Over many sets of distinct paths, whose types and names are drawn
+    # from a few words that serve as both, the segments `elide` keeps,
+    # written out with `/`, differ for every two paths. The paths end
+    # in a segment of one type, and the sets are drawn by a fixed
+    # pseudo-random sequence from every path of up to three segments
+    # above the last.
+    elideWrittenNamesAreDistinct =
+      let
+        words = [
+          "x"
+          "y"
+          "a"
+        ];
+        segments = builtins.concatMap (type: builtins.map (name: { inherit type name; }) words) (
+          builtins.filter (word: word != "a") words
+        );
+        above =
+          length:
+          if length == 0 then
+            [ [ ] ]
+          else
+            builtins.concatMap (prefix: builtins.map (s: prefix ++ [ s ]) segments) (above (length - 1));
+        universe =
+          builtins.concatMap
+            (
+              leaf:
+              builtins.map (prefix: prefix ++ [ leaf ]) (
+                builtins.concatMap above [
+                  0
+                  1
+                  2
+                  3
+                ]
+              )
+            )
+            [
+              {
+                type = "x";
+                name = "h";
+              }
+              {
+                type = "x";
+                name = "x";
+              }
+            ];
+        size = builtins.length universe;
+        next = seed: builtins.bitAnd (seed * 1103515245 + 12345) 2147483647;
+        draw =
+          count: seed:
+          if count == 0 then
+            [ ]
+          else
+            [ (builtins.elemAt universe (seed - seed / size * size)) ] ++ draw (count - 1) (next seed);
+        distinct = list: builtins.attrNames (builtins.groupBy builtins.toJSON list);
+        unique = list: builtins.length (distinct list) == builtins.length list;
+        holdsFor =
+          paths:
+          let
+            distinctPaths = builtins.map builtins.fromJSON (distinct paths);
+          in
+          unique (builtins.map (builtins.concatStringsSep "/") (core.elide distinctPaths));
+        sets = builtins.genList (i: draw (2 + i - i / 9 * 9) (next (next (i + 1)))) 600;
+      in
+      holdsFor universe && builtins.all holdsFor sets;
+
     # What `mkConfiguration` returns is a configuration, a function of
     # exactly `{ name, parent }`, so a parent finalizes it as it
     # finalizes any other. The `record` of an integration is carried on
@@ -4837,6 +4960,38 @@ let
         applied = core.importApply ({ n }: { config.value = n; }) { n = 7; };
       in
       applied.config.value == 7;
+
+    # A wrapper with `_file` and one entry in `imports` keeps its other
+    # attributes through `importApply` and `mkModule`, which apply to
+    # the entry in `imports` alone.
+    lifecycleWrapperKeepsItsAttributes =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+        };
+        wrapper = inner: {
+          _file = "probe.nix";
+          key = "probe";
+          imports = [ inner ];
+          options.kept = "options";
+          config.kept = "config";
+        };
+        applied = core.importApply (wrapper ({ n }: { config.value = n; })) { n = 7; };
+        closed = composed.caisson-core.mkModule "nixos" (
+          wrapper (closure: {
+            names = builtins.attrNames closure;
+          })
+        );
+        others = module: builtins.removeAttrs module [ "imports" ];
+      in
+      others applied == others (wrapper null)
+      && (builtins.head applied.imports).config.value == 7
+      && others closed == others (wrapper null)
+      &&
+        (builtins.head closed.imports).names == [
+          "closure-lib"
+          "mkModule"
+        ];
 
     lifecycleProjectsRegisterAsUnits =
       let

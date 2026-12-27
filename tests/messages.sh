@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The messages of the directory readers for an entry that is not a
-# directory holding a default.nix. The hermetic suite sees only that
-# reading such an entry throws (`tryEval` hides the message), so this
-# runs the evaluator on each fixture and reads the message it prints.
+# The messages of refusals: of the directory readers, for an entry
+# that is not a directory holding a default.nix, and of `mkLib`, for an
+# argument it refuses. The hermetic suite sees only that such a case
+# throws (`tryEval` hides the message), so this runs the evaluator on
+# each case and reads the message it prints.
 #
-#   tests/reader-messages.sh
+#   tests/messages.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -104,6 +105,47 @@ refuses "a file beside the class directories is named, with what the directory h
   "lib.caisson-core.mkModules (/. + \"$work/modules\")" \
   "and its entry \`README.md\` is a file." \
   "$classes"
+
+# The arguments of `mkLib`. `upgrades` needs a dependency with a pin
+# to move, a tree with an `outPath`.
+upgradesWith() {
+  printf '((import ./.).mkLib { dependencies.probe.outPath = ./tests/fixtures/pins-plain-dir; upgrades.probe = %s; }).caisson-core.libManifest' "$1"
+}
+
+refuses "an upgrades entry given as a string is described as that string" \
+  "$(upgradesWith '"tag"')" \
+  "mkLib: \`upgrades.probe\` is a string (\"tag\"). An entry of \`upgrades\` names a"
+
+refuses "upgrades arguments given as a string are described as that string" \
+  "$(upgradesWith '{ updater = "tag"; args = "^v"; }')" \
+  "mkLib: \`upgrades.probe.args\` is a string (\"^v\"). \`args\` is an attribute set of"
+
+refuses "an updater given as an integer is described with its value" \
+  "$(upgradesWith '{ updater = 1; }')" \
+  "mkLib: \`upgrades.probe.updater\` is an integer (1). The updater is named by a"
+
+refuses "an updater given as an empty string is described as empty" \
+  "$(upgradesWith '{ updater = ""; }')" \
+  "mkLib: \`upgrades.probe.updater\` is an empty string. The updater is named by a"
+
+refuses "systems that hold an element that is not a string name it by index and type" \
+  "((import ./.).mkLib { dependencies = { }; systems = [ \"x86_64-linux\" null 3 ]; }).caisson-core.libManifest" \
+  "but it holds elements that are not strings:" \
+  "index 1 has type null, index 2 has type int."
+
+refuses "systems that are not a list name what they are" \
+  "((import ./.).mkLib { dependencies = { }; systems = \"x86_64-linux\"; }).caisson-core.libManifest" \
+  "\`[ \"x86_64-linux\" ]\`), but got a string."
+
+refuses "a lib overlay selection that holds an element that is not an entry names it" \
+  "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
+  "mkLib expects \`libOverlayImports\` to return a list of registered" \
+  "but it returned elements that are not entries: index 0 has type null."
+
+refuses "an extra lib overlay selection that holds an element that is not an entry names it" \
+  "((import ./.).mkLib { dependencies = { }; extraLibOverlayImports = _: [ 3 ]; }).caisson-core.libManifest" \
+  "mkLib expects \`extraLibOverlayImports\` to return a list of registered" \
+  "but it returned elements that are not entries: index 0 has type int."
 
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"

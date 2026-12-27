@@ -503,6 +503,13 @@ let
       in
       builtins.map (key: walked.winners.${key}.overlay) walked.order;
 
+  # Apply `f` to the module that `module` holds. A module given as a
+  # path is imported, and the result is wrapped as
+  # `{ _file = <path>; imports = [ <result> ]; }`. A wrapper is an
+  # attribute set with `_file` and an `imports` list of one entry, as
+  # the module system and `mkModule` write them: `f` applies to that
+  # entry, and every other attribute of the wrapper, such as `key`,
+  # `options` or `config`, is kept as it is.
   moduleMap =
     f: module:
     (
@@ -519,8 +526,8 @@ let
               && ((builtins.length reifiedModule.imports) == 1)
             )
           then
-            {
-              _file = reifiedModule._file;
+            reifiedModule
+            // {
               imports = builtins.map (m: moduleMap f m) reifiedModule.imports;
             }
           else
@@ -1608,8 +1615,7 @@ let
   # path of each. A path is the list of `{ type, name }` segments from
   # the top down to the thing, whose last segment is the name of the
   # thing. The result has, for each path in order, the segments kept,
-  # as strings, in path order. How kept segments are written out as a
-  # published name is for whoever publishes them.
+  # as strings, in path order.
   #
   # The rule keeps the last segment of every path, and beyond it only
   # the segments where paths that end in the same name fork. Among the
@@ -1619,11 +1625,17 @@ let
   # gain the segments that tell them apart: of the segments that
   # would, the fork is the segment nearest the top, the widest scope
   # that separates them, and what differs beneath it is left out
-  # unless paths within that scope still collide. A segment is kept
-  # as its
-  # name, or as `type/name` where the branches of that fork hold the
-  # same name under several types. Paths that are equal are left
-  # equal: whoever publishes them reports the clash.
+  # unless paths within that scope still collide.
+  #
+  # A segment is kept as its name, or as `type/name` where the branches
+  # of that fork hold the same name under several types. A segment is
+  # kept as `type/name` too where its name would let the segments of a
+  # path in its branch, written out separated by `/`, equal those of a
+  # path in another branch of the fork. So two paths whose types and
+  # names hold no `/` give names that differ when written out that
+  # way, unless the paths differ in no more than the type of their
+  # last segment. Such paths are left with equal names, as equal paths
+  # are: whoever publishes them reports the clash.
   elide =
     paths:
     let
@@ -1632,13 +1644,18 @@ let
       last = path: builtins.length path - 1;
       leafOf = i: (builtins.elemAt (pathAt i) (last (pathAt i))).name;
       groups = builtins.groupBy (i: if pathAt i == [ ] then "0" else "1${leafOf i}") indices;
+      written = builtins.concatStringsSep "/";
+      bare = i: {
+        index = i;
+        kept = if pathAt i == [ ] then [ ] else [ (leafOf i) ];
+      };
 
-      # The forks among `members`, paths that agree before `depth`:
-      # for each member, the depths at which it forks from the rest.
-      forks =
+      # For each of `members`, paths that agree before `depth`, the
+      # segments kept from `depth` on, as `{ index, kept }`.
+      keptFrom =
         members: depth:
         if builtins.length members <= 1 then
-          [ ]
+          builtins.map bare members
         else
           let
             segmentOf =
@@ -1655,56 +1672,68 @@ let
               if segment == null then "" else "${segment.type}/${segment.name}";
             branches = builtins.groupBy keyOf members;
             keys = builtins.attrNames branches;
-            names = builtins.map (key: (segmentOf (builtins.head branches.${key})).name) (
-              builtins.filter (key: key != "") keys
-            );
+            forking = builtins.filter (key: key != "") keys;
+            nameOf = key: (segmentOf (builtins.head branches.${key})).name;
+            names = builtins.map nameOf forking;
             shared = name: builtins.length (builtins.filter (other: other == name) names) > 1;
+            beneath = builtins.mapAttrs (
+              key: branch: if key == "" then builtins.map bare branch else keptFrom branch (depth + 1)
+            ) branches;
+
+            # The members of each branch with the segment of the fork in
+            # front, as the key `type/name` where `qualified` holds the
+            # key and as the name elsewhere.
+            renderedWith =
+              qualified:
+              builtins.mapAttrs (
+                key: members:
+                if key == "" then
+                  members
+                else
+                  let
+                    segment = if builtins.elem key qualified then key else nameOf key;
+                  in
+                  builtins.map (member: member // { kept = [ segment ] ++ member.kept; }) members
+              ) beneath;
+
+            # Qualify the segment of every branch whose members, written
+            # out, equal a member of another branch, until none does.
+            # Each round qualifies at least one more branch, so it ends.
+            settle =
+              qualified:
+              let
+                rendered = renderedWith qualified;
+                owners = builtins.groupBy (pair: pair.name) (
+                  builtins.concatMap (
+                    key:
+                    builtins.map (member: {
+                      name = written member.kept;
+                      inherit key;
+                    }) rendered.${key}
+                  ) keys
+                );
+                clashes =
+                  key:
+                  builtins.any (
+                    member: builtins.any (pair: pair.key != key) owners.${written member.kept}
+                  ) rendered.${key};
+                more = builtins.filter (key: !(builtins.elem key qualified) && clashes key) forking;
+              in
+              if more == [ ] then builtins.concatMap (key: rendered.${key}) keys else settle (qualified ++ more);
           in
           if builtins.length keys == 1 then
-            if keys == [ "" ] then [ ] else forks members (depth + 1)
+            if keys == [ "" ] then builtins.map bare members else keptFrom members (depth + 1)
           else
-            builtins.concatMap (
-              key:
-              if key == "" then
-                [ ]
-              else
-                let
-                  branch = branches.${key};
-                  segment = segmentOf (builtins.head branch);
-                in
-                builtins.map (i: {
-                  index = i;
-                  inherit depth;
-                  qualified = shared segment.name;
-                }) branch
-                ++ forks branch (depth + 1)
-            ) keys;
+            settle (builtins.filter (key: shared (nameOf key)) forking);
 
-      kept = builtins.concatMap (key: forks groups.${key} 0) (builtins.attrNames groups);
-
-      segmentsOf =
-        i:
-        let
-          path = pathAt i;
-          forksOfPath = builtins.filter (fork: fork.index == i) kept;
-          render =
-            depth:
-            let
-              segment = builtins.elemAt path depth;
-              here = builtins.filter (fork: fork.depth == depth) forksOfPath;
-            in
-            if depth == last path then
-              [ segment.name ]
-            else if here == [ ] then
-              [ ]
-            else if (builtins.head here).qualified then
-              [ "${segment.type}/${segment.name}" ]
-            else
-              [ segment.name ];
-        in
-        builtins.concatMap render (builtins.genList (depth: depth) (builtins.length path));
+      keptByIndex = builtins.listToAttrs (
+        builtins.map (member: {
+          name = builtins.toString member.index;
+          value = member.kept;
+        }) (builtins.concatMap (key: keptFrom groups.${key} 0) (builtins.attrNames groups))
+      );
     in
-    builtins.map segmentsOf indices;
+    builtins.map (i: keptByIndex.${builtins.toString i}) indices;
 
   # Finalize the configuration a top ends with: a top has no parent
   # that declares it under an attribute, so it takes the name the
@@ -2067,10 +2096,15 @@ let
               || (builtins.isString value && !(builtins.hasContext value));
             describe =
               value:
+              let
+                scalar = text: "${text} (${builtins.toJSON value})";
+              in
               if builtins.isString value && builtins.hasContext value then
                 "a string with a store path in it"
-              else if builtins.isString value then
+              else if value == "" then
                 "an empty string"
+              else if builtins.isString value then
+                scalar "a string"
               else if builtins.isFunction value then
                 "a function"
               else if builtins.isAttrs value && value.type or null == "derivation" then
@@ -2078,7 +2112,11 @@ let
               else if builtins.isAttrs value then
                 "an attribute set"
               else if builtins.isInt value then
-                "an integer"
+                scalar "an integer"
+              else if builtins.isFloat value then
+                scalar "a float"
+              else if builtins.isBool value then
+                scalar "a Boolean"
               else if value == null then
                 "null"
               else
@@ -2162,6 +2200,25 @@ let
           else
             builtins.mapAttrs entryOf given';
 
+        # The elements of the list `list` that `accepts` refuses, each
+        # written as its index and its type, for a message. Null when
+        # `accepts` refuses none.
+        refusedElements =
+          accepts: list:
+          let
+            refused = builtins.filter (i: !(accepts (builtins.elemAt list i))) (
+              builtins.genList (i: i) (builtins.length list)
+            );
+          in
+          if refused == [ ] then
+            null
+          else
+            builtins.concatStringsSep ", " (
+              builtins.map (
+                i: "index ${builtins.toString i} has type ${builtins.typeOf (builtins.elemAt list i)}"
+              ) refused
+            );
+
         # An optional argument left out, or passed as null, takes its
         # default.
         given =
@@ -2190,15 +2247,24 @@ let
         # before any evaluation names a host platform. Null when the
         # composition declares none.
         systems =
-          if
-            rawSystems == null || (builtins.isList rawSystems && builtins.all builtins.isString rawSystems)
-          then
+          let
+            refused = refusedElements builtins.isString rawSystems;
+          in
+          if rawSystems == null then
             rawSystems
-          else
+          else if !(builtins.isList rawSystems) then
             builtins.throw ''
               mkLib expects `systems` to be a list of system strings (e.g.
               `[ "x86_64-linux" ]`), but got a ${builtins.typeOf rawSystems}.
-            '';
+            ''
+          else if refused != null then
+            builtins.throw ''
+              mkLib expects `systems` to be a list of system strings (e.g.
+              `[ "x86_64-linux" ]`), but it holds elements that are not strings:
+              ${refused}.
+            ''
+          else
+            rawSystems;
 
         # The project's name: the name the tree holds for itself,
         # declared here and read from the manifest. A
@@ -2773,26 +2839,32 @@ let
               (`lib: [ lib.caisson-core.libManifest.libOverlays.<name> ]`), but
               got a ${builtins.typeOf rawExtraLibOverlayImports}.
             '';
+        # A selection returned by `libOverlayImports` or
+        # `extraLibOverlayImports`: a list whose elements are entries,
+        # or names of registered entries.
+        selectionOf =
+          what: selection:
+          let
+            refused = refusedElements (
+              element: builtins.isString element || (builtins.isAttrs element && element ? overlay)
+            ) selection;
+          in
+          if !(builtins.isList selection) then
+            builtins.throw ''
+              mkLib expects `${what}` to return a list of registered
+              entries, but it returned a ${builtins.typeOf selection}.
+            ''
+          else if refused != null then
+            builtins.throw ''
+              mkLib expects `${what}` to return a list of registered
+              entries, but it returned elements that are not entries: ${refused}.
+            ''
+          else
+            selection;
         importedLibOverlays =
           builtins.map (name: registeredLibOverlays.${name}) (coreNames ++ projectCoreNames)
-          ++ (
-            if builtins.isList libOverlayImports then
-              libOverlayImports
-            else
-              builtins.throw ''
-                mkLib expects `libOverlayImports` to return a list of registered
-                entries, but it returned a ${builtins.typeOf libOverlayImports}.
-              ''
-          )
-          ++ (
-            if builtins.isList extraLibOverlayImports then
-              extraLibOverlayImports
-            else
-              builtins.throw ''
-                mkLib expects `extraLibOverlayImports` to return a list of registered
-                entries, but it returned a ${builtins.typeOf extraLibOverlayImports}.
-              ''
-          );
+          ++ selectionOf "libOverlayImports" libOverlayImports
+          ++ selectionOf "extraLibOverlayImports" extraLibOverlayImports;
 
         # The manifest's module dictionary, like its overlay
         # dictionary, is the registered union: consumed projects'
