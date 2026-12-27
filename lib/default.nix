@@ -372,7 +372,11 @@ let
       appendKeyless = more: composition (walked.tail ++ builtins.map appendable more);
     };
 
-  # The overlays caisson-core is made of, in composition order.
+  # The overlays caisson-core is made of. `coreEntries` returns them
+  # as an attribute set keyed `caisson-core/<name>`. A composition
+  # takes its entries from that set with `builtins.attrValues`, so they
+  # compose in the alphabetical order of their names, not in the order
+  # of this list.
   names = [
     "compose"
     "resolve"

@@ -4086,6 +4086,39 @@ let
             "host-1"
           ]
         ]
+      # A path that ends at the fork keeps its last segment alone, and
+      # a path that goes on keeps the segment where it does. The cases
+      # are a check of a configuration with a check of the same name in
+      # a configuration nested in it, and a configuration with a
+      # configuration of the same name nested in it.
+      &&
+        core.elide [
+          [
+            (nixos "laptop")
+            (segment "check" "toplevel")
+          ]
+          [
+            (nixos "laptop")
+            (nixos "installer")
+            (segment "check" "toplevel")
+          ]
+          [ (nixos "laptop") ]
+          [
+            (nixos "laptop")
+            (nixos "laptop")
+          ]
+        ] == [
+          [ "toplevel" ]
+          [
+            "installer"
+            "toplevel"
+          ]
+          [ "laptop" ]
+          [
+            "laptop"
+            "laptop"
+          ]
+        ]
       # Equal paths stay equal, for whoever publishes them to report.
       &&
         core.elide [
