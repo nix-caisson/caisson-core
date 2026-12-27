@@ -119,6 +119,13 @@ let
   # passes the cuts it relied on being on the path to the walk above
   # it, which relies on them in turn.
   #
+  # `path` holds, by key, the entries the walk is inside. `cutDiffers`
+  # records whether a cut was an entry other than the entry of its key
+  # on the path. While it is false and `changes` is 0, each key has held
+  # one entry, so a key reached again with its entry is skipped at once.
+  # The walk of imports that form cycles then costs about what the same
+  # imports cost without the cycles.
+  #
   # Which keys are on the path decides which imports a walk cuts, so a
   # walk repeated on another path can cut what the first walk walked.
   # The walk keeps what the first walk set instead: a key reached again
@@ -127,27 +134,25 @@ let
   walk =
     entries:
     let
+      # The cuts of `a` and of `b`, by key. A key holds each entry once.
+      # The cuts of sibling walks overlap, so keeping every copy would
+      # double a list at each level of a cycle that two paths cross.
       addCuts =
         a: b:
         if b == { } then
           a
         else
-          builtins.zipAttrsWith (_: builtins.concatLists) [
-            a
-            b
-          ];
+          a
+          // builtins.mapAttrs (
+            ck: bs:
+            if a ? ${ck} then a.${ck} ++ builtins.filter (be: !builtins.any (sameEntry be) a.${ck}) bs else bs
+          ) b;
       goEntry =
-        state: stack: raw:
+        state: path: raw:
         let
           e = validateEntry raw;
           k = e.key or null;
-          onStack = builtins.listToAttrs (
-            builtins.map (name: {
-              inherit name;
-              value = null;
-            }) stack
-          );
-          onPath = k != null && onStack ? ${k};
+          onPath = k != null && path ? ${k};
           lastWalk = key: state.walkedAt.${key} or { cuts = { }; };
           # The keys whose last walks walking `e` again would repeat:
           # `k`, and every key cut beneath one of them and off the path.
@@ -156,7 +161,7 @@ let
             operator =
               item:
               builtins.map (ck: { key = ck; }) (
-                builtins.attrNames (builtins.removeAttrs (lastWalk item.key).cuts stack)
+                builtins.filter (ck: !(path ? ${ck})) (builtins.attrNames (lastWalk item.key).cuts)
               );
           };
           # A repeated walk is unchanged when no key has changed its
@@ -168,22 +173,29 @@ let
             && state.walkedAt.${item.key}.changes == state.changes
             && builtins.all (
               ck:
-              onStack ? ${ck}
+              path ? ${ck}
               ||
                 state.winners ? ${ck}
                 && builtins.all (ce: sameEntry ce state.winners.${ck}) state.walkedAt.${item.key}.cuts.${ck}
             ) (builtins.attrNames state.walkedAt.${item.key}.cuts);
+          # While no key has changed its winner and every cut is the
+          # same entry as the entry of its key on the path, each key has
+          # held one entry, and every repeated walk is unchanged: a cut
+          # off the path is of a key whose walk has ended, and that key
+          # holds the same entry as the cut. The walk skips a key reached
+          # again with its entry without reading the repeated walks.
+          uniform = state.changes == 0 && !state.cutDiffers;
           unchanged =
             k != null
             && state.winners ? ${k}
             && sameEntry e state.winners.${k}
-            && builtins.all unchangedWalk repeated;
+            && (uniform || builtins.all unchangedWalk repeated);
           # The cuts on the path that the repeated walks hold, which a
           # skip relies on, for the walk above it to carry.
           cutsOnPath = builtins.foldl' addCuts { } (
-            builtins.map (item: builtins.intersectAttrs onStack (lastWalk item.key).cuts) repeated
+            builtins.map (item: builtins.intersectAttrs path (lastWalk item.key).cuts) repeated
           );
-          stack' = if k == null then stack else stack ++ [ k ];
+          path' = if k == null then path else path // { ${k} = e; };
           walkImport =
             s: rawImport:
             let
@@ -192,7 +204,7 @@ let
             if (i.key or null) == null then
               builtins.throw "caisson-core: a keyless entry cannot be imported; imports address stable identities, so give the entry a key"
             else
-              goEntry s stack' i;
+              goEntry s path' i;
           afterImports = builtins.foldl' walkImport (state // { cuts = { }; }) (e.imports or [ ]);
           # A cut of `k` itself with `e` is repeated by any walk of `e`;
           # a cut of `k` with another entry is kept.
@@ -209,7 +221,11 @@ let
                 afterImports.cuts // { ${k} = others; };
         in
         if onPath then
-          state // { cuts = addCuts state.cuts { ${k} = [ e ]; }; }
+          state
+          // {
+            cuts = addCuts state.cuts { ${k} = [ e ]; };
+            cutDiffers = state.cutDiffers || !sameEntry e path.${k};
+          }
         else if unchanged then
           state // { cuts = addCuts state.cuts cutsOnPath; }
         else if k == null then
@@ -256,17 +272,19 @@ let
           };
     in
     builtins.removeAttrs
-      (builtins.foldl' (s: e: goEntry s [ ] e) {
+      (builtins.foldl' (s: e: goEntry s { } e) {
         winners = { };
         order = [ ];
         tail = [ ];
         changes = 0;
         cuts = { };
+        cutDiffers = false;
         walkedAt = { };
       } entries)
       [
         "changes"
         "cuts"
+        "cutDiffers"
         "walkedAt"
       ];
 
