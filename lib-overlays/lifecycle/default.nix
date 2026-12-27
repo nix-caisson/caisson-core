@@ -2193,6 +2193,25 @@ let
           else
             builtins.mapAttrs entryOf given';
 
+        # The elements of the list `list` that `accepts` refuses, each
+        # written as its index and its type, for a message. Null when
+        # `accepts` refuses none.
+        refusedElements =
+          accepts: list:
+          let
+            refused = builtins.filter (i: !(accepts (builtins.elemAt list i))) (
+              builtins.genList (i: i) (builtins.length list)
+            );
+          in
+          if refused == [ ] then
+            null
+          else
+            builtins.concatStringsSep ", " (
+              builtins.map (
+                i: "index ${builtins.toString i} has type ${builtins.typeOf (builtins.elemAt list i)}"
+              ) refused
+            );
+
         # An optional argument left out, or passed as null, takes its
         # default.
         given =
@@ -2221,15 +2240,24 @@ let
         # before any evaluation names a host platform. Null when the
         # composition declares none.
         systems =
-          if
-            rawSystems == null || (builtins.isList rawSystems && builtins.all builtins.isString rawSystems)
-          then
+          let
+            refused = refusedElements builtins.isString rawSystems;
+          in
+          if rawSystems == null then
             rawSystems
-          else
+          else if !(builtins.isList rawSystems) then
             builtins.throw ''
               mkLib expects `systems` to be a list of system strings (e.g.
               `[ "x86_64-linux" ]`), but got a ${builtins.typeOf rawSystems}.
-            '';
+            ''
+          else if refused != null then
+            builtins.throw ''
+              mkLib expects `systems` to be a list of system strings (e.g.
+              `[ "x86_64-linux" ]`), but it holds elements that are not strings:
+              ${refused}.
+            ''
+          else
+            rawSystems;
 
         # The project's name: the name the tree holds for itself,
         # declared here and read from the manifest. A
@@ -2804,26 +2832,32 @@ let
               (`lib: [ lib.caisson-core.libManifest.libOverlays.<name> ]`), but
               got a ${builtins.typeOf rawExtraLibOverlayImports}.
             '';
+        # A selection returned by `libOverlayImports` or
+        # `extraLibOverlayImports`: a list whose elements are entries,
+        # or names of registered entries.
+        selectionOf =
+          what: selection:
+          let
+            refused = refusedElements (
+              element: builtins.isString element || (builtins.isAttrs element && element ? overlay)
+            ) selection;
+          in
+          if !(builtins.isList selection) then
+            builtins.throw ''
+              mkLib expects `${what}` to return a list of registered
+              entries, but it returned a ${builtins.typeOf selection}.
+            ''
+          else if refused != null then
+            builtins.throw ''
+              mkLib expects `${what}` to return a list of registered
+              entries, but it returned elements that are not entries: ${refused}.
+            ''
+          else
+            selection;
         importedLibOverlays =
           builtins.map (name: registeredLibOverlays.${name}) (coreNames ++ projectCoreNames)
-          ++ (
-            if builtins.isList libOverlayImports then
-              libOverlayImports
-            else
-              builtins.throw ''
-                mkLib expects `libOverlayImports` to return a list of registered
-                entries, but it returned a ${builtins.typeOf libOverlayImports}.
-              ''
-          )
-          ++ (
-            if builtins.isList extraLibOverlayImports then
-              extraLibOverlayImports
-            else
-              builtins.throw ''
-                mkLib expects `extraLibOverlayImports` to return a list of registered
-                entries, but it returned a ${builtins.typeOf extraLibOverlayImports}.
-              ''
-          );
+          ++ selectionOf "libOverlayImports" libOverlayImports
+          ++ selectionOf "extraLibOverlayImports" extraLibOverlayImports;
 
         # The manifest's module dictionary, like its overlay
         # dictionary, is the registered union: consumed projects'

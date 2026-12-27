@@ -128,6 +128,25 @@ refuses "an updater given as an empty string is described as empty" \
   "$(upgradesWith '{ updater = ""; }')" \
   "mkLib: \`upgrades.probe.updater\` is an empty string. The updater is named by a"
 
+refuses "systems that hold an element that is not a string name it by index and type" \
+  "((import ./.).mkLib { dependencies = { }; systems = [ \"x86_64-linux\" null 3 ]; }).caisson-core.libManifest" \
+  "but it holds elements that are not strings:" \
+  "index 1 has type null, index 2 has type int."
+
+refuses "systems that are not a list name what they are" \
+  "((import ./.).mkLib { dependencies = { }; systems = \"x86_64-linux\"; }).caisson-core.libManifest" \
+  "\`[ \"x86_64-linux\" ]\`), but got a string."
+
+refuses "a lib overlay selection that holds an element that is not an entry names it" \
+  "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
+  "mkLib expects \`libOverlayImports\` to return a list of registered" \
+  "but it returned elements that are not entries: index 0 has type null."
+
+refuses "an extra lib overlay selection that holds an element that is not an entry names it" \
+  "((import ./.).mkLib { dependencies = { }; extraLibOverlayImports = _: [ 3 ]; }).caisson-core.libManifest" \
+  "mkLib expects \`extraLibOverlayImports\` to return a list of registered" \
+  "but it returned elements that are not entries: index 0 has type int."
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1
