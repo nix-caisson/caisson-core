@@ -931,10 +931,11 @@ that collide gain what tells them apart: `hostname1` evaluated for a
 single system stays `hostname1`, and `hostname2` evaluated for
 `x86_64-linux` and `aarch64-linux` keeps the system. The check
 `toplevel` of a NixOS configuration `laptop` and the check `toplevel`
-of a NixOS configuration `installer` nested in it have the paths
-`laptop`, `toplevel` and `laptop`, `installer`, `toplevel`. They fork
-after `laptop`, where the first path ends, so they keep `toplevel`
-and `installer`, `toplevel`.
+of a NixOS configuration `installer` nested in it have paths whose
+segments are named `[ "laptop" "toplevel" ]` and
+`[ "laptop" "installer" "toplevel" ]`. They fork after `laptop`,
+where the first path ends, so they keep `[ "toplevel" ]` and
+`[ "installer" "toplevel" ]`.
 
 A segment is kept as its name, or as `type/name` where the branches
 of that fork hold the same name under several types. How the kept

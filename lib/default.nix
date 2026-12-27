@@ -373,7 +373,7 @@ let
     };
 
   # The overlays caisson-core is made of. `coreEntries` returns them
-  # as an attribute set keyed `caisson-core/<name>`, and a composition
+  # as an attribute set keyed `caisson-core/<name>`. A composition
   # takes its entries from that set with `builtins.attrValues`, so they
   # compose in the alphabetical order of their names, not in the order
   # of this list.

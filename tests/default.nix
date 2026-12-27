@@ -4087,10 +4087,10 @@ let
           ]
         ]
       # A path that ends at the fork keeps its last segment alone, and
-      # a path that goes on keeps the segment where it does: the check
-      # of a configuration and the check of the same name of a
-      # configuration nested in it, and a configuration and one of the
-      # same name nested in it.
+      # a path that goes on keeps the segment where it does. The cases
+      # are a check of a configuration with a check of the same name in
+      # a configuration nested in it, and a configuration with a
+      # configuration of the same name nested in it.
       &&
         core.elide [
           [
