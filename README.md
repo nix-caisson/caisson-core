@@ -472,7 +472,7 @@ Under `caisson-core`:
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
-| Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
+| Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
 | Ecosystem sources | `ecosystemSrc` |
@@ -1078,6 +1078,29 @@ finds it in whatever a file returns:
 
 It returns null when the value carries none.
 
+### The project of a file: `projectOfFile`
+
+`projectOfFile manifest file` names the project whose source holds
+`file`, as the lib manifest `manifest` knows the sources. It names a
+project as the module keys and the `origin` of a history event name
+it:
+
+- a file under the directory of the `root` is in the project `name`,
+  or in no named project where the manifest declares no `name`;
+- a file under the `root` of the manifest of a project that
+  `projects` lists, or under its `outPath`, is in the project of the
+  name that manifest declares, or of the name the project is listed
+  under where it declares none, and so is a file of a project that a
+  listed project lists, at any depth;
+- a file under the `outPath` of a dependency is in the project of the
+  name of the dependency.
+
+The longest directory that holds the file decides. The directory of
+the root is its `path`, and its `outPath` where the `path` is null. The
+function returns null for a file that no source holds. Bound to a
+manifest, it lists the sources once, so a caller binds
+`projectOfFile manifest` once for every file.
+
 ### Name paths: `namePathOf`
 
 `namePathOf` gives the name path to a manifest. That path is the
@@ -1142,7 +1165,7 @@ The manifest records it on each dependency with a `pin`, at
 dependencies.colmena.upgrade = {
   updater = "tag";
   args = { pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"; };
-  position = { file = "flake.nix"; line = 42; };
+  position = { project = "my-project"; file = "flake.nix"; line = 42; };
 };
 ```
 
@@ -1150,7 +1173,9 @@ dependencies.colmena.upgrade = {
 - `position` is the file and line number where the `mkLib` call
   writes the entry, or where it writes the `upgrades` attribute when
   the entry has no position. A file inside a source in the Nix store
-  is written relative to that source.
+  is written relative to that source. `project` is the project whose
+  source holds the file (`projectOfFile`), null where no source the
+  manifest knows holds it.
 - A dependency with a `pin` that `upgrades` does not name carries
   `{ updater = "native"; args = { }; position = null; }`: it moves by
   the pin system's updater (`nix flake update <name>`,
