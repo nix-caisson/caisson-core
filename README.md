@@ -306,7 +306,7 @@ and the layer that builds package sets applies them.
 
 ### Registering from directories
 
-A tree with this layout derives its registrations from its
+A tree with this layout can derive its registrations from its
 directories, using the readers in the lib each registry function is
 handed:
 
@@ -373,8 +373,8 @@ core.mkLib {
 
 Each function `defaultDirs` returns takes its reader from the library
 `mkLib` hands it. A call that registers more than a directory holds
-gives that argument and reads the root's path from the manifest of
-the library the argument receives:
+gives that argument, and can read the root's path from the manifest
+of the library the argument receives:
 
 ```nix
 core.mkLib {
@@ -434,7 +434,7 @@ no list of kinds.
 - Nothing in either registry is for secrets: the entries of both are
   copied into the store, as the tree that holds them is.
 
-A tree whose source sits at its root registers it by hand:
+A tree whose source sits at its root can register it by hand:
 
 ```nix
 sourceDirs = lib: { rust-crates.app = lib.caisson-core.mkSourceDir ./.; };
@@ -561,8 +561,8 @@ What the function returns for a project depends on which pin reader
 in the caisson framework produced `dependencies`:
 
 - `pins.flake` hands over each flake input as Nix resolved it, its
-  outputs included, so `lib` carries the manifest and the dependency
-  is the project.
+  outputs included, so when the input is a caisson project `lib`
+  carries the manifest, and the dependency is the project.
 - `pins.flake-compat` hands over each flake input in a `flake.lock` as
   flake-compat evaluates it, the same shape, so the selection is the
   same.
@@ -1088,11 +1088,12 @@ configuration, neither a lib nor a system. The caisson top and what
 is above it have the empty path. The `history` events name their
 manifest by this path.
 
-Higher layers project the `libOverlays` and `modules` flake outputs
-from the manifest, and the `projects` argument consumes those
-projections one level down, which is how dictionaries populate across
-flakes. The manifest carries no checks here: producers validate their
-manifests, and consuming integrations type-check on the export side.
+Higher layers can project the `libOverlays` and `modules` flake
+outputs from the manifest, and the `projects` argument consumes those
+projections one level down when the project carries no manifest,
+which is how dictionaries populate across flakes. The manifest carries
+no checks here: producers validate their manifests, and consuming
+integrations type-check on the export side.
 
 ## Dependencies and the root
 
