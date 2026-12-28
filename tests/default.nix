@@ -1756,6 +1756,25 @@ let
       && builtins.match ".*-admins-source" admins != null
       && builtins.readFile (admins + "/key.pub") == "ssh-ed25519 AAAA admin\n";
 
+    # A source directory whose name holds bytes a store path name may
+    # not hold keeps its name in the registry, and its store path is
+    # named with each such byte replaced with `-`. A name that would
+    # begin the store path name with `.-` has its leading dot replaced
+    # too.
+    readersMkSourceDirsNamesTheStorePath =
+      let
+        registry = core.mkSourceDirs ./fixtures/source-dir-names;
+        spaced = registry.crates."has space&more";
+        dotted = registry.crates.".-dotted";
+      in
+      builtins.attrNames registry.crates == [
+        ".-dotted"
+        "has space&more"
+      ]
+      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}-has-space-more-source" spaced != null
+      && builtins.readFile (spaced + "/main.rs") == "fn main() {}\n"
+      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}---dotted-source" dotted != null;
+
     # The constructors take a path, and refuse anything else.
     readersDataDirConstructorsTakeAPath =
       core.mkEvalDataDir ./fixtures/data-dirs/flake-pins/dev == ./fixtures/data-dirs/flake-pins/dev
@@ -1807,6 +1826,55 @@ let
       && refused { evalDataDirs = _: [ ]; }
       && refused { sourceDirs = _: "x"; };
 
+    # Each kind of a data directory registry is an attribute set, and
+    # each entry a path or a string with store-path context, as the
+    # entry constructors return them. A kind or an entry of another
+    # shape is refused when it is read, and the other entries read.
+    readersDataDirEntriesAreChecked =
+      let
+        manifestOf =
+          registrations:
+          (core.mkLib {
+            dependencies = { };
+            evalDataDirs = _: registrations;
+            sourceDirs = _: registrations;
+          }).caisson-core.libManifest;
+        given = manifestOf {
+          ssh-keys = {
+            admins = core.mkEvalDataDir ./fixtures/data-dirs/ssh-keys/admins;
+            copied = core.mkSourceDir ./fixtures/data-dirs/ssh-keys/admins;
+            number = 3;
+            plain = "/data/ssh-keys/admins";
+          };
+          oneLevel = ./fixtures/data-dirs/ssh-keys;
+        };
+        refusedIn =
+          manifest:
+          throws manifest.evalDataDirs.ssh-keys.number
+          && throws manifest.evalDataDirs.ssh-keys.plain
+          && throws manifest.evalDataDirs.oneLevel
+          && manifest.evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs/ssh-keys/admins
+          && builtins.hasContext manifest.evalDataDirs.ssh-keys.copied;
+      in
+      refusedIn given
+      && refusedIn {
+        evalDataDirs = given.sourceDirs;
+      }
+      &&
+        builtins.attrNames given.evalDataDirs.ssh-keys == [
+          "admins"
+          "copied"
+          "number"
+          "plain"
+        ]
+      # An entry a project contributes is checked as a local one is.
+      &&
+        throws
+          (core.mkLib {
+            dependencies = { };
+            projects = _: { dep.sourceDirs.rust-crates.app = "app"; };
+          }).caisson-core.libManifest.sourceDirs.rust-crates."dep/app";
+
     # A consumed project's data directories join under
     # `<kind>.<project>/<name>`, beside the local registrations, which
     # win a collision, with the project of each entry beside the
@@ -1820,10 +1888,11 @@ let
             _type = "caisson-manifest";
             outputs.exports = {
               evalDataDirs.flake-pins.dev = ./fixtures/data-dirs/flake-pins/dev;
-              sourceDirs.rust-crates.app = "app";
+              sourceDirs.rust-crates.app = app;
             };
           };
         };
+        app = core.mkSourceDir ./fixtures/data-dirs/ssh-keys/admins;
         plain = {
           evalDataDirs.ssh-keys.admins = ./fixtures/data-dirs/ssh-keys/admins;
         };
@@ -1862,7 +1931,7 @@ let
         }
       &&
         manifest.sourceDirs == {
-          rust-crates."exporting/app" = "app";
+          rust-crates."exporting/app" = app;
         }
       &&
         manifest.sourceDirProjects == {
@@ -2748,13 +2817,14 @@ let
           dependencies = { };
           name = "probe-project";
           evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/data-dirs;
-          sourceDirs = _: { rust-crates.app = "app"; };
+          sourceDirs = _: { rust-crates.app = app; };
         };
+        app = core.mkSourceDir ./fixtures/data-dirs/ssh-keys/admins;
         top = composed.caisson-core.finalizeTop (stubIntegration "stub" composed (_lib: { }));
       in
       top.evalDataDirs.flake-pins.dev == ./fixtures/data-dirs/flake-pins/dev
       && top.evalDataDirProjects.flake-pins.dev == null
-      && top.sourceDirs == { rust-crates.app = "app"; }
+      && top.sourceDirs == { rust-crates.app = app; }
       && top.sourceDirProjects == { rust-crates.app = null; }
       && top.childlessManifest.evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs/ssh-keys/admins;
 
@@ -5633,6 +5703,17 @@ let
             dirty = false;
           };
         };
+        # A root fetched from a working tree: its out path is the copy,
+        # and `workingTree` the directory the copy was made from, which
+        # holds the pin directory.
+        inWorkingTree = core.mkLib {
+          inherit (read) dependencies;
+          root = {
+            outPath = ./fixtures/other-lib-stub;
+            workingTree = ./fixtures;
+            dirty = false;
+          };
+        };
         noRoot = core.mkLib { inherit (read) dependencies; };
         pinOf = lib: lib.caisson-core.libManifest.dependencies.local.pin;
       in
@@ -5641,6 +5722,7 @@ let
         revisions = "lib-stub/flake.lock";
       }
       && !((pinOf inside) ? dir)
+      && pinOf inWorkingTree == pinOf inside
       && (pinOf outside).dir == ./fixtures/lib-stub
       && (pinOf outside).files.refs == "flake.nix"
       && (pinOf noRoot).dir == ./fixtures/lib-stub;

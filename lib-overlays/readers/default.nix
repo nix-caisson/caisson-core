@@ -225,18 +225,19 @@ let
 
   # A path given to a constructor of a data directory, refused when it
   # is not a path: a string may be a store path already, or name a
-  # copy that a read-only evaluation never makes.
+  # copy that a read-only evaluation never makes. `example` is a path
+  # in the directory the reader of the constructor reads.
   dataDirPath =
-    what: path:
+    what: example: path:
     if builtins.isPath path then
       path
     else
       builtins.throw ''
-        caisson-core.${what} expects a path, such as `./eval-data-dirs/ssh-keys/admins`,
+        caisson-core.${what} expects a path, such as `${example}`,
         but got a ${builtins.typeOf path}.
       '';
 
-  mkEvalDataDir = path: dataDirPath "mkEvalDataDir" path;
+  mkEvalDataDir = path: dataDirPath "mkEvalDataDir" "./eval-data-dirs/ssh-keys/admins" path;
 
   # The name of the store path of a source directory: the name of the
   # directory, less the hash where the directory is a store path itself,
@@ -253,14 +254,38 @@ let
     else
       base;
 
+  # The name of the store path of a source directory named `name`,
+  # `<name>-source`: each byte of `name` outside the bytes a store path
+  # name may hold replaced with `-`, and the leading dots replaced with
+  # `-` where the name would begin with `.-` or `..-`, which a store
+  # path name may not. `name` is cut so that the store path name has at
+  # most the 211 bytes a store path name may have.
+  sourceStoreNameOf =
+    name:
+    let
+      replaced = builtins.concatStringsSep "" (
+        builtins.map (part: if builtins.isList part then "-" else part) (
+          builtins.split "[^A-Za-z0-9+._?=-]" (builtins.substring 0 204 name)
+        )
+      );
+      named = "${replaced}-source";
+      leading = builtins.match "(\\.\\.?)(-.*)" named;
+    in
+    if leading == null then
+      named
+    else
+      builtins.replaceStrings [ "." ] [ "-" ] (builtins.head leading) + builtins.elemAt leading 1;
+
+  # A source directory registers under the name of its directory, and
+  # its store path is named from that name.
   mkSourceDir =
     path:
     let
-      checked = dataDirPath "mkSourceDir" path;
+      checked = dataDirPath "mkSourceDir" "./source-dirs/crates/app" path;
     in
     builtins.path {
       path = checked;
-      name = "${sourceNameOf checked}-source";
+      name = sourceStoreNameOf (sourceNameOf checked);
     };
 
   mkEvalDataDirs = lib: dir: dataDirsOf "mkEvalDataDirs" lib.caisson-core.mkEvalDataDir dir;
