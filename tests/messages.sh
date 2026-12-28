@@ -174,10 +174,15 @@ refuses "a file beside the class directories is named, with what the directory h
   "$classes"
 
 # The arguments of `mkLib`. `upgrades` needs a dependency with a pin
-# to move, a tree with an `outPath`.
+# to move, a tree with an `outPath` and a `pin`.
 upgradesWith() {
-  printf '((import ./.).mkLib { dependencies.probe.outPath = ./tests/fixtures/pins-plain-dir; upgrades.probe = %s; }).caisson-core.libManifest' "$1"
+  printf '((import ./.).mkLib { dependencies.probe = { outPath = ./tests/fixtures/pins-plain-dir; pin.system = "flake"; }; upgrades.probe = %s; }).caisson-core.libManifest' "$1"
 }
+
+refuses "an upgrades entry for a dependency without a pin names it and says no pin system moves it" \
+  "((import ./.).mkLib { dependencies.probe.outPath = ./tests/fixtures/pins-plain-dir; upgrades.probe.updater = \"tag\"; }).caisson-core.libManifest" \
+  "mkLib: \`upgrades\` names \`probe\`, given in \`dependencies\` without a" \
+  "\`pin\`, so no pin system moves it."
 
 refuses "an upgrades entry given as a string is described as that string" \
   "$(upgradesWith '"tag"')" \

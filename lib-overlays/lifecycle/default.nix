@@ -1931,7 +1931,8 @@ let
       # workstation that moves it to a newer revision, by dependency
       # name: `{ colmena = { updater = "tag"; args.pattern = "^v"; }; }`.
       # Plain data: an updater name and its arguments, strings, numbers
-      # and booleans. A dependency it does not name moves natively.
+      # and booleans. A dependency with a `pin` it does not name moves
+      # natively. A dependency without a `pin` takes no entry.
       upgrades ? null,
       # The projects whose registries merge into this one: a function
       # of `dependencies` returning each project by its name,
@@ -2057,20 +2058,27 @@ let
                     files = builtins.mapAttrs (_: file: if rel == "" then file else rel + "/" + file) pin.files;
                   };
                 };
-            # A dependency that is an attribute set, as every pin reader
-            # returns it, carries its default updater under `upgrade`.
-            # A dependency given as a bare path or string is kept as it is.
+            # A dependency with a `pin`, as every pin reader returns it,
+            # carries its default updater under `upgrade`. A dependency
+            # without a `pin` has no pin system to move it and is kept as
+            # it is.
             withUpgrade =
               name: dependency:
-              if builtins.isAttrs dependency then
+              if pinned dependency then
                 record dependency // { upgrade = upgrades.${name} or nativeUpgrade; }
               else
                 dependency;
           in
           builtins.mapAttrs withUpgrade dependencies;
 
-        # The default updater of a dependency `upgrades` does not name:
-        # the pin system's updater, with no arguments and no declaration.
+        # Whether a dependency has a pin system to move it: an attribute
+        # set with a `pin`. A bare path or string, or an attribute set
+        # without a `pin`, has none.
+        pinned = dependency: builtins.isAttrs dependency && (dependency.pin or null) != null;
+
+        # The default updater of a pinned dependency `upgrades` does not
+        # name: the pin system's updater, with no arguments and no
+        # declaration.
         nativeUpgrade = {
           updater = "native";
           args = { };
@@ -2093,7 +2101,7 @@ let
             names = builtins.attrNames given';
             known = builtins.attrNames dependencies;
             unknown = builtins.filter (name: !(dependencies ? ${name})) names;
-            bare = builtins.filter (name: dependencies ? ${name} && !(builtins.isAttrs dependencies.${name})) names;
+            unpinned = builtins.filter (name: dependencies ? ${name} && !(pinned dependencies.${name})) names;
             quoted = list: builtins.concatStringsSep ", " (builtins.map (name: "`${name}`") list);
             # A file inside a source in the Nix store, relative to that
             # source (`flake.nix`); any other file as it is.
@@ -2225,10 +2233,12 @@ let
                   "The dependencies passed to mkLib are ${quoted known}."
               }
             ''
-          else if bare != [ ] then
+          else if unpinned != [ ] then
             builtins.throw ''
-              mkLib: `upgrades` names ${quoted bare}, given in `dependencies` as a bare
-              path or string rather than a pinned tree, which carries no pin to move.
+              mkLib: `upgrades` names ${quoted unpinned}, given in `dependencies` without a
+              `pin`, so no pin system moves ${if builtins.length unpinned == 1 then "it" else "them"}. A dependency
+              that a pin reader returns has a `pin`; a bare path or string, or an attribute
+              set without a `pin`, has none.
             ''
           else
             builtins.mapAttrs entryOf given';

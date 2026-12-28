@@ -2234,6 +2234,7 @@ let
         theDependencies = {
           probe = {
             outPath = ./fixtures/pins-plain-dir;
+            pin.system = "flake";
           };
         };
         theRoot = {
@@ -5771,12 +5772,16 @@ let
     # updater, its arguments (`{ }` where the entry leaves `args` out)
     # and the position of the entry. A dependency `upgrades` does not
     # name carries the native default with no position, and a
-    # dependency given as a bare path is kept as it is.
+    # dependency without a `pin`, a bare path or an attribute set with
+    # no `pin`, is kept as it is, with no updater.
     lifecycleUpgradesRecordedOnDependencies =
       let
         tree = {
           outPath = ./fixtures/pins-plain-dir;
           pin.system = "flake";
+        };
+        handWired = {
+          outPath = ./fixtures/pins-plain-dir;
         };
         composed = core.mkLib {
           dependencies = {
@@ -5784,6 +5789,7 @@ let
             colmena = tree;
             nixpkgs = tree;
             bare = ./fixtures/lib-stub;
+            inherit handWired;
           };
           upgrades = {
             caisson.updater = "release";
@@ -5828,7 +5834,8 @@ let
         }
       && recorded.nixpkgs.pin.system == "flake"
       && recorded.nixpkgs.outPath == ./fixtures/pins-plain-dir
-      && recorded.bare == ./fixtures/lib-stub;
+      && recorded.bare == ./fixtures/lib-stub
+      && recorded.handWired == handWired;
 
     # The position of an entry in the Nix store is written relative to
     # the source it lies in, and an entry with no position (built by a
@@ -5841,6 +5848,7 @@ let
         };
         tree = {
           outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
         };
         fromStore = core.mkLib (builtins.import "${source}/default.nix" { dependencies.probe = tree; });
         computed = core.mkLib {
@@ -5864,20 +5872,23 @@ let
 
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an
-    # entry for a bare path, an entry that is not an attribute set,
-    # names no updater, has another field, or names the updater by
+    # entry for a dependency without a `pin` (a bare path, or an
+    # attribute set with no `pin`), an entry that is not an attribute
+    # set, names no updater, has another field, or names the updater by
     # anything but a non-empty string without a store path, and
     # arguments that are not an attribute set of data. `tryEval` cannot
-    # read a message; caisson's nix-unit tests match them.
+    # read a message; tests/messages.sh matches them.
     lifecycleUpgradesRefusals =
       let
         tree = {
           outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
         };
         dependencies = {
           probe = tree;
           other = tree;
           bare = ./fixtures/lib-stub;
+          handWired.outPath = ./fixtures/pins-plain-dir;
         };
         refused = upgrades: throws (core.mkLib { inherit dependencies upgrades; }).caisson-core.libManifest;
         withStorePath = "${./fixtures/lib-stub}";
@@ -5891,6 +5902,7 @@ let
       refused [ ]
       && refused { missing.updater = "tag"; }
       && refused { bare.updater = "tag"; }
+      && refused { handWired.updater = "tag"; }
       && refused { probe = "tag"; }
       && refused { probe = { }; }
       && refused { probe.args.pattern = "x"; }
