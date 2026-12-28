@@ -139,7 +139,7 @@ core.mkLib {
                           # the tree's default source per ecosystem, by
                           # exact name, selected from `dependencies`; read back
                           # with `ecosystemSrc`
-  upgrades = {                        # the default updater of each dependency,
+  upgrades = {                        # the default updater of each pinned dependency,
     some-pin = { updater = "tag"; args.pattern = "^v"; };
   };                                  # by name (see Dependencies and the root)
   modules = lib: { };                 # class-keyed local registrations,
@@ -618,7 +618,7 @@ The manifest describes the composition and is recorded at
 | --- | --- |
 | `type` | `"lib"` |
 | `name` | the project name as declared on `mkLib`; absent when none is declared |
-| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside the root's tree or inside `root.workingTree`, and `pin.dir` is kept otherwise. Each dependency that is an attribute set carries `upgrade`, its default updater (see Dependencies and the root) |
+| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside the root's tree or inside `root.workingTree`, and `pin.dir` is kept otherwise. Each dependency with a `pin` carries `upgrade`, its default updater (see Dependencies and the root) |
 | `root` | the tree being built; null for a composition that is not a caisson top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
@@ -1082,8 +1082,8 @@ upgrades = {
 };
 ```
 
-The manifest records it on each dependency that is an attribute set,
-at `dependencies.<name>.upgrade`:
+The manifest records it on each dependency with a `pin`, at
+`dependencies.<name>.upgrade`:
 
 ```nix
 dependencies.colmena.upgrade = {
@@ -1098,10 +1098,13 @@ dependencies.colmena.upgrade = {
   writes the entry, or where it writes the `upgrades` attribute when
   the entry has no position. A file inside a source in the Nix store
   is written relative to that source.
-- A dependency that `upgrades` does not name carries
+- A dependency with a `pin` that `upgrades` does not name carries
   `{ updater = "native"; args = { }; position = null; }`: it moves by
   the pin system's updater (`nix flake update <name>`,
   `npins update <name>`).
+- A dependency without a `pin` (a bare path or string, or an
+  attribute set with no `pin`) has no pin system to move it and
+  carries no `upgrade`.
 - The updater name is a string and not a registry key, since the
   updater is a program on the workstation and not part of the
   composition. An argument is a string without a store path in it, a
@@ -1109,8 +1112,8 @@ dependencies.colmena.upgrade = {
   could carry code for the workstation to run, and `mkLib` refuses it,
   as it refuses an entry with fields other than `updater` and `args`,
   an entry that names no dependency in `dependencies` (naming the
-  dependencies there are), and an entry for a dependency given as a
-  bare path or string.
+  dependencies there are), and an entry for a dependency without a
+  `pin`.
 
 ## Tests
 
