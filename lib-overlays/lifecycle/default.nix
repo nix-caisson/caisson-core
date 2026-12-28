@@ -918,12 +918,16 @@ let
     defaultEcosystemSrc = null;
     defaultEcosystemSrcNames = null;
     defaultModuleImports = null;
+    evalDataDirProjects = null;
+    evalDataDirs = null;
     libOverlayProjects = null;
     libOverlays = null;
     moduleProjects = null;
     modules = null;
     pkgOverlayProjects = null;
     pkgOverlays = null;
+    sourceDirProjects = null;
+    sourceDirs = null;
     # The selection of the package set a configuration runs on, where
     # a configuration at or above this manifest made one (a `record`
     # field of its integration): it is in force for everything beneath
@@ -1958,6 +1962,18 @@ let
       # them; a
       # package set selects from the registry through pkgOverlaysFor.
       pkgOverlays ? null,
+      # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
+      # `caisson-core.mkEvalDataDir` makes an entry; usually
+      # `lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs`: the
+      # directories that evaluation reads, such as the flake.lock a pin
+      # reader reads, each the path itself, not a store copy.
+      evalDataDirs ? null,
+      # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
+      # `caisson-core.mkSourceDir` makes an entry; usually
+      # `lib: lib.caisson-core.mkSourceDirs ./source-dirs`: the
+      # directories that end up in the store, such as the source of a
+      # package, each copied to a separate store path.
+      sourceDirs ? null,
       # `lib: { <name> = <package config evaluation>; }`, given the
       # bootstrap lib: the package configs this tree declares, by config
       # name, each the evaluation an integration's constructor returns.
@@ -2238,6 +2254,8 @@ let
         rawLibOverlays = given "libOverlays" (_lib: { });
         rawPkgOverlays = given "pkgOverlays" (_lib: { });
         rawPkgSets = given "pkgSets" (_lib: { });
+        rawEvalDataDirs = given "evalDataDirs" (_lib: { });
+        rawSourceDirs = given "sourceDirs" (_lib: { });
         rawLibOverlayImports = given "libOverlayImports" (
           lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
@@ -2303,16 +2321,18 @@ let
         # itself, outputs included, and the function imports a source
         # tree a pin tool fetched (`import dependencies.my-dep`), whose
         # default.nix returns the project's caisson top. What a
-        # project contributes is its `libOverlays`, its `pkgOverlays`
-        # and its class-keyed `modules` dictionaries, which
+        # project contributes is its `libOverlays`, its `pkgOverlays`,
+        # its class-keyed `modules` dictionaries, and its kind-keyed
+        # `evalDataDirs` and `sourceDirs` dictionaries, which
         # `contributionOf` below finds in the project; the shape is
         # assumed rather than checked (producers validate their
         # exports). The project's overlays join the registered
         # dictionary and its modules join the registry under
-        # `<project>/<name>`, so the existing selections keep per-item
-        # choice: libOverlayImports decides which overlays apply here,
-        # and the class registry's selection at each use site decides
-        # which modules load.
+        # `<project>/<name>`, as do its data directories under each
+        # kind, so the existing selections keep per-item choice:
+        # libOverlayImports decides which overlays apply here, and the
+        # class registry's selection at each use site decides which
+        # modules load.
         projects =
           if builtins.isFunction rawProjects then
             let
@@ -2475,7 +2495,8 @@ let
           );
 
         # What a project contributes: its lib overlays, its package
-        # overlays and its modules by class.
+        # overlays, its modules by class, and its data directories by
+        # kind.
         #
         # A project that is built with caisson carries a manifest,
         # which `manifestOf` finds. The manifest of its top
@@ -2487,9 +2508,9 @@ let
         # without publishing that entry as a flake output.
         #
         # A project with no such manifest is read as an attribute set
-        # that holds `libOverlays`, `pkgOverlays` and `modules` itself.
-        # A project with none of them is refused, since it would
-        # contribute nothing.
+        # that holds `libOverlays`, `pkgOverlays`, `modules`,
+        # `evalDataDirs` and `sourceDirs` itself. A project with none of
+        # them is refused, since it would contribute nothing.
         contributionOf =
           projectName:
           let
@@ -2500,16 +2521,22 @@ let
             manifest.outputs.exports
           else if
             builtins.isAttrs project
-            && (project ? libOverlays || project ? pkgOverlays || project ? modules)
+            && (
+              project ? libOverlays
+              || project ? pkgOverlays
+              || project ? modules
+              || project ? evalDataDirs
+              || project ? sourceDirs
+            )
           then
             project
           else
             builtins.throw ''
               mkLib: the project `${projectName}` carries no caisson manifest that exports
-              entries, and none of `libOverlays`, `pkgOverlays`, and `modules`. It would
-              contribute nothing. A source tree that a pin tool fetched, such as a pin that
-              `pins.npins` reads, is the project once its default.nix is imported:
-              `${projectName} = import dependencies.${projectName};`.
+              entries, and none of `libOverlays`, `pkgOverlays`, `modules`, `evalDataDirs`,
+              and `sourceDirs`. It would contribute nothing. A source tree that a pin tool
+              fetched, such as a pin that `pins.npins` reads, is the project once its
+              default.nix is imported: `${projectName} = import dependencies.${projectName};`.
             '';
 
         # What consumed projects contribute to an overlay registry, for
@@ -2598,42 +2625,83 @@ let
             }
           ) entries;
 
-        projectModules = builtins.foldl' (
-          acc: projectName:
-          let
-            classed = (contributionOf projectName).modules or { };
-          in
-          acc
-          // builtins.listToAttrs (
-            builtins.map (class: {
-              name = class;
-              value = (acc.${class} or { }) // prefixNames projectName classed.${class};
-            }) (builtins.attrNames classed)
-          )
-        ) { } (builtins.attrNames projects);
+        # What consumed projects contribute to a registry keyed by a
+        # group and then a name, `argument` of each contribution: the
+        # modules by class, and the data directories by kind. Each entry
+        # is under `<group>.<project>/<name>`.
+        contributedByGroup =
+          argument:
+          builtins.foldl' (
+            acc: projectName:
+            let
+              grouped = (contributionOf projectName).${argument} or { };
+            in
+            acc
+            // builtins.listToAttrs (
+              builtins.map (group: {
+                name = group;
+                value = (acc.${group} or { }) // prefixNames projectName grouped.${group};
+              }) (builtins.attrNames grouped)
+            )
+          ) { } (builtins.attrNames projects);
 
-        # The project each contributed module came from, keyed like the
-        # module registry (`<class>.<project>/<name>`). A module value is
-        # a function, a path or an attrset, so the origin cannot ride on
-        # it the way `project` rides on an overlay entry, and wrapping it
+        # The project each contributed entry of such a registry came
+        # from, keyed like the registry (`<group>.<project>/<name>`). A
+        # module value is a function, a path or an attrset, and a data
+        # directory is a path or, for a source directory, a store path
+        # string with context, so neither can hold the origin as a field
+        # the way an overlay entry holds `project`, and wrapping a module
         # would change the module the registry and the exports hand out
         # (its key, its definition locations, what `disabledModules`
         # names); the origin sits beside the registry instead.
-        projectModuleProjects = builtins.foldl' (
-          acc: projectName:
-          let
-            classed = (contributionOf projectName).modules or { };
-          in
-          acc
+        contributedProjectsByGroup =
+          argument:
+          builtins.foldl' (
+            acc: projectName:
+            let
+              grouped = (contributionOf projectName).${argument} or { };
+            in
+            acc
+            // builtins.listToAttrs (
+              builtins.map (group: {
+                name = group;
+                value =
+                  (acc.${group} or { })
+                  // builtins.mapAttrs (_: _: projectName) (prefixNames projectName grouped.${group});
+              }) (builtins.attrNames grouped)
+            )
+          ) { } (builtins.attrNames projects);
+
+        # A registry keyed by a group and then a name: the contributed
+        # entries with the local registrations on top, a local name
+        # winning a collision within its group.
+        registeredByGroup =
+          contributed: local:
+          contributed
           // builtins.listToAttrs (
-            builtins.map (class: {
-              name = class;
-              value =
-                (acc.${class} or { })
-                // builtins.mapAttrs (_: _: projectName) (prefixNames projectName classed.${class});
-            }) (builtins.attrNames classed)
-          )
-        ) { } (builtins.attrNames projects);
+            builtins.map (group: {
+              name = group;
+              value = (contributed.${group} or { }) // local.${group};
+            }) (builtins.attrNames local)
+          );
+
+        # Beside such a registry, per group and name, the project an
+        # entry came from: null for a local registration (including a
+        # registration that shadows a project's entry of the same name),
+        # the project's name otherwise. An export selector keeps the
+        # local entries with a filter on this.
+        registeredProjectsByGroup =
+          contributedProjects: local:
+          contributedProjects
+          // builtins.listToAttrs (
+            builtins.map (group: {
+              name = group;
+              value = (contributedProjects.${group} or { }) // builtins.mapAttrs (_: _: null) local.${group};
+            }) (builtins.attrNames local)
+          );
+
+        projectModules = contributedByGroup "modules";
+        projectModuleProjects = contributedProjectsByGroup "modules";
 
         # Declared ecosystem sources: mkLib-time facts, captured in the
         # manifest for the layered resolution higher layers perform
@@ -2688,6 +2756,49 @@ let
               ${builtins.typeOf rawModules}. Take the argument and ignore it
               (`_lib: { ... }`) if you do not need it.
             '';
+        # The data directory registrations of the argument `argument`,
+        # checked to be a function of the bootstrap lib, which carries
+        # the entry constructors as `caisson-core.mkEvalDataDir` and
+        # `caisson-core.mkSourceDir`, that returns an attribute set.
+        checkedDataDirsArgument =
+          argument: raw: usual:
+          if builtins.isFunction raw then
+            let
+              registered = raw bootstrapLib;
+            in
+            if builtins.isAttrs registered then
+              registered
+            else
+              builtins.throw ''
+                mkLib expects `${argument}` to return an attribute set of directories
+                keyed by kind and then name (`{ <kind>.<name> = path; }`), but it
+                returned a ${builtins.typeOf registered}.
+              ''
+          else
+            builtins.throw ''
+              mkLib expects `${argument}` to be a function that takes the bootstrap
+              library and returns directories by kind and then name
+              (`lib: { <kind>.<name> = path; }`), usually `${usual}`, but got a
+              ${builtins.typeOf raw}. A directory registered by hand is made with
+              the entry constructor the library carries, such as
+              `lib: { <kind>.<name> = lib.caisson-core.mkEvalDataDir ./dir; }`.
+            '';
+        localEvalDataDirs =
+          checkedDataDirsArgument "evalDataDirs" rawEvalDataDirs
+            "lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs";
+        localSourceDirs =
+          checkedDataDirsArgument "sourceDirs" rawSourceDirs
+            "lib: lib.caisson-core.mkSourceDirs ./source-dirs";
+
+        # The data directory registries: consumed projects' entries
+        # under `<kind>.<project>/<name>`, then the local registrations,
+        # with the project of each entry beside them, as the module
+        # registry keeps them.
+        registeredEvalDataDirs = registeredByGroup (contributedByGroup "evalDataDirs") localEvalDataDirs;
+        registeredEvalDataDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "evalDataDirs") localEvalDataDirs;
+        registeredSourceDirs = registeredByGroup (contributedByGroup "sourceDirs") localSourceDirs;
+        registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
+
         # The configurations of this tree, keyed by module class then
         # name (`configs/<class>/<name>` on disk): the modules a top
         # evaluates and the child configurations a configuration evaluates,
@@ -2920,29 +3031,11 @@ let
         # The manifest's module dictionary, like its overlay
         # dictionary, is the registered union: consumed projects'
         # prefixed entries with the local registrations on top.
-        registeredModules =
-          projectModules
-          // builtins.listToAttrs (
-            builtins.map (class: {
-              name = class;
-              value = (projectModules.${class} or { }) // modules.${class};
-            }) (builtins.attrNames modules)
-          );
+        registeredModules = registeredByGroup projectModules modules;
 
         # Beside the module dictionary, per class and name, the project
-        # a registered module came from: null for a local registration
-        # (including a registration that shadows a project's entry of
-        # the same name), the project's name otherwise. An export
-        # selector keeps the local modules with a filter on this.
-        registeredModuleProjects =
-          projectModuleProjects
-          // builtins.listToAttrs (
-            builtins.map (class: {
-              name = class;
-              value =
-                (projectModuleProjects.${class} or { }) // builtins.mapAttrs (_: _: null) modules.${class};
-            }) (builtins.attrNames modules)
-          );
+        # a registered module came from.
+        registeredModuleProjects = registeredProjectsByGroup projectModuleProjects modules;
 
         # The lib is built in stages, each a new fixpoint over the
         # seed, and each carrying a manifest as `libManifest`, so
@@ -2955,8 +3048,8 @@ let
         #     `libOverlayImports` receives.
         #   - The bootstrap lib: the forced entries and the selection. It
         #     is the lib the `modules` and `configs` functions receive,
-        #     so its manifest lacks what they register, and `pkgOverlays`
-        #     with them.
+        #     so its manifest lacks what they register, and
+        #     `pkgOverlays`, `evalDataDirs` and `sourceDirs` with them.
         #   - The registered lib: the same entries with those
         #     registrations grafted onto its manifest. It is the lib the
         #     `pkgSets` function receives: a package config is a module
@@ -3031,6 +3124,10 @@ let
           moduleProjects = registeredModuleProjects;
           pkgOverlays = registeredPkgOverlays;
           pkgOverlayProjects = registeredPkgOverlayProjects;
+          evalDataDirs = registeredEvalDataDirs;
+          evalDataDirProjects = registeredEvalDataDirProjects;
+          sourceDirs = registeredSourceDirs;
+          sourceDirProjects = registeredSourceDirProjects;
         };
 
         # The package configs, declared in the lib phase so that every
@@ -3269,8 +3366,9 @@ let
         # stage did not: the selection, and a registration replacing a
         # forced entry under its key, which comes after the entry it
         # replaces, so `definers` names it the winner. The registered
-        # stage adds the `modules`, `configs` and `pkgOverlays`
-        # registrations, and the full stage the `pkgSets` registrations.
+        # stage adds the `modules`, `configs`, `pkgOverlays`,
+        # `evalDataDirs` and `sourceDirs` registrations, and the full
+        # stage the `pkgSets` registrations.
         #
         # Each event names its manifest (the empty name path: this is
         # the root lib), its type and operation, its key, its index
@@ -3293,20 +3391,7 @@ let
           origin = originOf registeredLibOverlays.${n};
         }) (builtins.attrNames registeredLibOverlays);
         registeredRegistrations =
-          builtins.concatMap (
-            class:
-            builtins.map (n: {
-              key = "modules.${class}.${n}";
-              origin = {
-                project =
-                  let
-                    project = registeredModuleProjects.${class}.${n} or null;
-                  in
-                  if project == null then name else project;
-                file = null;
-              };
-            }) (builtins.attrNames registeredModules.${class})
-          ) (builtins.attrNames registeredModules)
+          groupedRegistrations "modules" registeredModules registeredModuleProjects
           ++ builtins.concatMap (
             class:
             builtins.map (n: {
@@ -3320,7 +3405,28 @@ let
           ++ builtins.map (n: {
             key = "pkgOverlays.${n}";
             origin = originOf registeredPkgOverlays.${n};
-          }) (builtins.attrNames registeredPkgOverlays);
+          }) (builtins.attrNames registeredPkgOverlays)
+          ++ groupedRegistrations "evalDataDirs" registeredEvalDataDirs registeredEvalDataDirProjects
+          ++ groupedRegistrations "sourceDirs" registeredSourceDirs registeredSourceDirProjects;
+        # The registrations of a registry keyed by group (a class or a
+        # kind) and then name, each with the project that registered it
+        # and no file.
+        groupedRegistrations =
+          registry: entries: entryProjects:
+          builtins.concatMap (
+            group:
+            builtins.map (n: {
+              key = "${registry}.${group}.${n}";
+              origin = {
+                project =
+                  let
+                    project = entryProjects.${group}.${n} or null;
+                  in
+                  if project == null then name else project;
+                file = null;
+              };
+            }) (builtins.attrNames entries.${group})
+          ) (builtins.attrNames entries);
         pkgSetRegistrations = builtins.map (n: {
           key = "pkgSets.${n}";
           origin = {
@@ -3428,6 +3534,8 @@ let
         (builtins.isFunction rawExtraLibOverlayImports || extraLibOverlayImports)
         (builtins.isFunction rawPkgOverlays || localPkgOverlays)
         (builtins.isFunction rawPkgSets || pkgSets)
+        (builtins.isFunction rawEvalDataDirs || localEvalDataDirs)
+        (builtins.isFunction rawSourceDirs || localSourceDirs)
         (builtins.isFunction rawEcosystems || defaultEcosystemSrc)
         (builtins.isFunction rawProjects || projects)
         (rawSystems == null || builtins.isList rawSystems || systems)

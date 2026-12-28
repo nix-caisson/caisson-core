@@ -1058,6 +1058,8 @@ let
         libOverlayImports = true;
         extraLibOverlayImports = true;
         pkgOverlays = true;
+        evalDataDirs = true;
+        sourceDirs = true;
         pkgSets = true;
       }
       && throws (core.mkLib { dependencies = [ ]; });
@@ -1708,7 +1710,171 @@ let
     readersMissingDirectoryRegistersNothing =
       core.mkModules ./fixtures/absent == { }
       && core.mkLibOverlays ./fixtures/absent == { }
-      && core.mkPkgOverlays ./fixtures/absent == { };
+      && core.mkPkgOverlays ./fixtures/absent == { }
+      && core.mkEvalDataDirs ./fixtures/absent == { }
+      && core.mkSourceDirs ./fixtures/absent == { };
+
+    # `mkEvalDataDirs` reads `<dir>/<kind>/<name>`, and each entry is
+    # the directory itself, a path value, whatever it holds: no
+    # default.nix is needed, and nothing is copied to the store. A
+    # symlink to a directory is an entry.
+    readersMkEvalDataDirsReadsKindDirectories =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/data-dirs;
+        };
+        registry = composed.caisson-core.libManifest.evalDataDirs;
+      in
+      builtins.mapAttrs (_: builtins.attrNames) registry == {
+        flake-pins = [ "dev" ];
+        ssh-keys = [
+          "admins"
+          "linked"
+        ];
+      }
+      && builtins.isPath registry.flake-pins.dev
+      && registry.flake-pins.dev == ./fixtures/data-dirs/flake-pins/dev
+      && registry.ssh-keys.linked == ./fixtures/data-dirs/ssh-keys/linked
+      && builtins.readFile (registry.ssh-keys.admins + "/key.pub") == "ssh-ed25519 AAAA admin\n"
+      && (import (registry.ssh-keys.linked + "/flake.nix")) ? outputs;
+
+    # `mkSourceDirs` reads the same layout, and each entry is the
+    # directory copied to a store path of its own, `<name>-source`.
+    readersMkSourceDirsCopiesEachEntry =
+      let
+        registry = core.mkSourceDirs ./fixtures/data-dirs;
+        admins = registry.ssh-keys.admins;
+      in
+      builtins.isString admins
+      && builtins.hasContext admins
+      &&
+        admins == builtins.path {
+          path = ./fixtures/data-dirs/ssh-keys/admins;
+          name = "admins-source";
+        }
+      && builtins.match ".*-admins-source" admins != null
+      && builtins.readFile (admins + "/key.pub") == "ssh-ed25519 AAAA admin\n";
+
+    # The constructors take a path, and refuse anything else.
+    readersDataDirConstructorsTakeAPath =
+      core.mkEvalDataDir ./fixtures/data-dirs/flake-pins/dev == ./fixtures/data-dirs/flake-pins/dev
+      && throws (core.mkEvalDataDir (toString ./fixtures/data-dirs/flake-pins/dev))
+      && throws (core.mkSourceDir (toString ./fixtures/data-dirs/flake-pins/dev))
+      && throws (core.mkSourceDir { });
+
+    # A file beside the kind directories is listed as a kind that holds
+    # one entry under its name, and a file beside the entries of a kind
+    # is listed as an entry. Listing reads neither, and reading either
+    # throws, as in a modules directory.
+    readersDataDirsListAStrayEntry =
+      let
+        evalDataDirs = core.mkEvalDataDirs ./fixtures/data-dirs-stray;
+        sourceDirs = core.mkSourceDirs ./fixtures/data-dirs-stray;
+        listed = builtins.mapAttrs (_: builtins.attrNames);
+      in
+      listed evalDataDirs == {
+        "README.md" = [ "README.md" ];
+        ssh-keys = [
+          "admins"
+          "notes.md"
+        ];
+      }
+      && listed sourceDirs == listed evalDataDirs
+      && evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs-stray/ssh-keys/admins
+      && builtins.isString sourceDirs.ssh-keys.admins
+      && throws evalDataDirs."README.md"."README.md"
+      && throws evalDataDirs.ssh-keys."notes.md"
+      && throws sourceDirs."README.md"."README.md"
+      && throws sourceDirs.ssh-keys."notes.md";
+
+    # A directory registry of mkLib takes a function of the bootstrap
+    # lib that returns an attribute set.
+    readersDataDirArgumentsAreFunctions =
+      let
+        refused =
+          args:
+          throws
+            (core.mkLib (
+              {
+                dependencies = { };
+              }
+              // args
+            )).caisson-core.libManifest;
+      in
+      refused { evalDataDirs = { }; }
+      && refused { sourceDirs = { }; }
+      && refused { evalDataDirs = _: [ ]; }
+      && refused { sourceDirs = _: "x"; };
+
+    # A consumed project's data directories join under
+    # `<kind>.<project>/<name>`, beside the local registrations, which
+    # win a collision, with the project of each entry beside the
+    # registry, as the modules of a project join. A project contributes
+    # them through the exports of its manifest, or as attributes of
+    # its own.
+    readersDataDirsFromProjects =
+      let
+        exporting = {
+          caisson.manifest = {
+            _type = "caisson-manifest";
+            outputs.exports = {
+              evalDataDirs.flake-pins.dev = ./fixtures/data-dirs/flake-pins/dev;
+              sourceDirs.rust-crates.app = "app";
+            };
+          };
+        };
+        plain = {
+          evalDataDirs.ssh-keys.admins = ./fixtures/data-dirs/ssh-keys/admins;
+        };
+        composed = core.mkLib {
+          dependencies = { };
+          name = "here";
+          projects = _: {
+            inherit exporting plain;
+          };
+          evalDataDirs = _: {
+            flake-pins.local = ./fixtures/data-dirs/ssh-keys/admins;
+            ssh-keys."plain/admins" = ./fixtures/data-dirs/flake-pins/dev;
+          };
+        };
+        manifest = composed.caisson-core.libManifest;
+        registryKeys = builtins.filter (key: builtins.match "(evalDataDirs|sourceDirs)[.].*" key != null) (
+          builtins.map (event: event.key) (
+            builtins.filter (event: event.operation == "registry") manifest.history
+          )
+        );
+      in
+      manifest.evalDataDirs == {
+        flake-pins = {
+          "exporting/dev" = ./fixtures/data-dirs/flake-pins/dev;
+          local = ./fixtures/data-dirs/ssh-keys/admins;
+        };
+        ssh-keys."plain/admins" = ./fixtures/data-dirs/flake-pins/dev;
+      }
+      &&
+        manifest.evalDataDirProjects == {
+          flake-pins = {
+            "exporting/dev" = "exporting";
+            local = null;
+          };
+          ssh-keys."plain/admins" = null;
+        }
+      &&
+        manifest.sourceDirs == {
+          rust-crates."exporting/app" = "app";
+        }
+      &&
+        manifest.sourceDirProjects == {
+          rust-crates."exporting/app" = "exporting";
+        }
+      &&
+        registryKeys == [
+          "evalDataDirs.flake-pins.exporting/dev"
+          "evalDataDirs.flake-pins.local"
+          "evalDataDirs.ssh-keys.plain/admins"
+          "sourceDirs.rust-crates.exporting/app"
+        ];
 
     # `defaultDirs root` gives each mkLib argument that the layout ties
     # to a directory, and each gives the registrations the call site
@@ -1723,6 +1889,8 @@ let
             configs
             libOverlays
             pkgOverlays
+            evalDataDirs
+            sourceDirs
             ;
         };
         byHand = core.mkLib {
@@ -1731,6 +1899,8 @@ let
           configs = lib: lib.caisson-core.mkModules ./fixtures/default-dirs/configs;
           libOverlays = lib: lib.caisson-core.mkLibOverlays ./fixtures/default-dirs/lib-overlays;
           pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./fixtures/default-dirs/pkg-overlays;
+          evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/default-dirs/eval-data-dirs;
+          sourceDirs = lib: lib.caisson-core.mkSourceDirs ./fixtures/default-dirs/source-dirs;
         };
         modulesOf = builtins.mapAttrs (
           _class:
@@ -1757,20 +1927,29 @@ let
             configs = modulesOf manifest.configs;
             libOverlays = overlaysOf manifest.libOverlays;
             pkgOverlays = overlaysOf manifest.pkgOverlays;
+            inherit (manifest) evalDataDirs sourceDirs;
           };
         registered = registries byDirs;
       in
       builtins.attrNames dirs == [
         "configs"
+        "evalDataDirs"
         "libOverlays"
         "modules"
         "pkgOverlays"
+        "sourceDirs"
       ]
       && registered == registries byHand
       && registered.modules.generic.core.origin == "default-dirs-module"
       && registered.configs.flake.default.origin == "default-dirs-config"
       && registered.libOverlays.default.origin == toString ./fixtures/default-dirs/lib-overlays/default
       && registered.pkgOverlays.default.origin == toString ./fixtures/default-dirs/pkg-overlays/default
+      && registered.evalDataDirs.flake-pins.dev == ./fixtures/default-dirs/eval-data-dirs/flake-pins/dev
+      &&
+        registered.sourceDirs.rust-crates.app == builtins.path {
+          path = ./fixtures/default-dirs/source-dirs/rust-crates/app;
+          name = "app-source";
+        }
       && byDirs.fromDefaultDirs
       &&
         (applyPkgOverlays (core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]))
@@ -1789,13 +1968,17 @@ let
               configs
               libOverlays
               pkgOverlays
+              evalDataDirs
+              sourceDirs
               ;
           }).caisson-core.libManifest;
       in
       builtins.attrNames manifest.modules == [ "generic" ]
       && manifest.configs == { }
       && builtins.attrNames manifest.libOverlays == coreNames
-      && manifest.pkgOverlays == { };
+      && manifest.pkgOverlays == { }
+      && manifest.evalDataDirs == { }
+      && manifest.sourceDirs == { };
 
     # A mkLib call that registers more than the directories hold binds
     # the result in a `let` and appends to the argument it extends.
@@ -1986,6 +2169,8 @@ let
         "defaultEcosystemSrcNames"
         "dependencies"
         "entries"
+        "evalDataDirProjects"
+        "evalDataDirs"
         "history"
         "inputs"
         "libOverlayImports"
@@ -2000,6 +2185,8 @@ let
         "pkgSets"
         "projects"
         "root"
+        "sourceDirProjects"
+        "sourceDirs"
         "systems"
         "type"
       ]
@@ -2293,6 +2480,10 @@ let
           "pkgSets"
           "moduleProjects"
           "pkgOverlayProjects"
+          "evalDataDirs"
+          "evalDataDirProjects"
+          "sourceDirs"
+          "sourceDirProjects"
         ];
         lacks = manifest: builtins.all (field: !(manifest ? ${field})) registrationFields;
       in
@@ -2546,6 +2737,26 @@ let
       && seen.libManifest.modules.generic ? local
       && (core.manifestOf top.value.seenLib).type == "stub"
       && composed.caisson-core.evalManifest == null;
+
+    # A configuration evaluated on a library holds the data directory
+    # registries of the library in its manifest, with the project of
+    # each entry, as it holds the module registry, so an export
+    # selector of the configuration reads them there.
+    lifecycleConfigurationsInheritTheDataDirRegistries =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+          evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/data-dirs;
+          sourceDirs = _: { rust-crates.app = "app"; };
+        };
+        top = composed.caisson-core.finalizeTop (stubIntegration "stub" composed (_lib: { }));
+      in
+      top.evalDataDirs.flake-pins.dev == ./fixtures/data-dirs/flake-pins/dev
+      && top.evalDataDirProjects.flake-pins.dev == null
+      && top.sourceDirs == { rust-crates.app = "app"; }
+      && top.sourceDirProjects == { rust-crates.app = null; }
+      && top.childlessManifest.evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs/ssh-keys/admins;
 
     # A child is finalized against the childless view of its parent:
     # its `parent` and its `nearest.<integration>` are that manifest,

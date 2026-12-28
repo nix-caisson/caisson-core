@@ -22,12 +22,46 @@
 #                              `caisson-core.mkPkgOverlay` of the
 #                              library, applied to the directory of the
 #                              entry.
+#   mkEvalDataDirs ./eval-data-dirs
+#                              reads <dir>/<kind>/<name> into the
+#                              kind-keyed registrations mkLib takes as
+#                              `evalDataDirs`; the leaf is
+#                              `caisson-core.mkEvalDataDir` of the
+#                              library, applied to the directory of the
+#                              entry.
+#   mkSourceDirs ./source-dirs reads <dir>/<kind>/<name> into the
+#                              kind-keyed registrations mkLib takes as
+#                              `sourceDirs`; the leaf is
+#                              `caisson-core.mkSourceDir` of the
+#                              library, applied to the directory of the
+#                              entry.
 #   defaultDirs ./.            gives, for a root, the mkLib arguments
-#                              `modules`, `configs`, `libOverlays` and
-#                              `pkgOverlays`, each the reader above
+#                              `modules`, `configs`, `libOverlays`,
+#                              `pkgOverlays`, `evalDataDirs` and
+#                              `sourceDirs`, each the reader above
 #                              applied to the directory of that name
 #                              under the root (`modules`, `configs`,
-#                              `lib-overlays`, `pkg-overlays`).
+#                              `lib-overlays`, `pkg-overlays`,
+#                              `eval-data-dirs`, `source-dirs`).
+#
+# The entry constructors of the two directory registries:
+#
+#   mkEvalDataDir ./dir        the path itself, a part of the tree it
+#                              is in, which an evaluation reads (a
+#                              flake.lock a pin reader reads, a key
+#                              file a configuration reads). It is not
+#                              copied to the store: a read-only
+#                              evaluation, such as
+#                              `nix flake check --no-build`, computes a
+#                              store copy without making it, and a
+#                              read through that copy fails.
+#   mkSourceDir ./dir          the directory copied to a separate store
+#                              path, named `<name>-source` after the
+#                              directory, so a derivation that takes it
+#                              as `src` depends on that directory alone
+#                              and not on the whole tree it is in.
+#
+# Neither constructor filters files.
 #
 # A directory that does not exist registers nothing: each reader gives
 # the empty set for it, so `defaultDirs` gives every argument whatever
@@ -51,7 +85,12 @@
 # whatever its name. A stray entry at that level is listed as a class
 # that holds one entry, under the same name, which throws when it is
 # read, so listing the classes and their entries does not throw
-# either. A tree with another layout registers by hand.
+# either. The directories of `mkEvalDataDirs` and `mkSourceDirs`
+# have the same two levels, with a kind in place of a class: caisson-core
+# keeps no list of kinds, and an entry is any directory, or a symlink to
+# one, whatever it holds. A stray entry at either level is listed and
+# throws when it is read, as in a modules directory. A tree with another
+# layout registers by hand.
 { ... }:
 let
 
@@ -159,6 +198,75 @@ let
           dir
       );
 
+  # What an entry of a directory of data directories is, for the
+  # messages.
+  dataDirRule = "a directory, or a symlink to a directory";
+
+  # The entries of a directory read as `<dir>/<kind>/<name>`, each
+  # `mkEntry` applied to the directory of the entry. A stray entry at
+  # the level of the kinds is listed as a kind that holds one entry, as
+  # in a modules directory.
+  dataDirsOf =
+    what: mkEntry: dir:
+    builtins.mapAttrs
+      (
+        _kind: kindDir:
+        if builtins.isAttrs kindDir then
+          kindDir
+        else
+          builtins.mapAttrs (_name: mkEntry) (subdirectoriesOf what dataDirRule strayEntry kindDir)
+      )
+      (
+        subdirectoriesOf what
+          "the directory of a kind, or a symlink to one, which holds the entries of the kind, each ${dataDirRule}"
+          strayClass
+          dir
+      );
+
+  # A path given to a constructor of a data directory, refused when it
+  # is not a path: a string may be a store path already, or name a
+  # copy that a read-only evaluation never makes.
+  dataDirPath =
+    what: path:
+    if builtins.isPath path then
+      path
+    else
+      builtins.throw ''
+        caisson-core.${what} expects a path, such as `./eval-data-dirs/ssh-keys/admins`,
+        but got a ${builtins.typeOf path}.
+      '';
+
+  mkEvalDataDir = path: dataDirPath "mkEvalDataDir" path;
+
+  # The name of the store path of a source directory: the name of the
+  # directory, less the hash where the directory is a store path itself,
+  # such as the root of a flake.
+  sourceNameOf =
+    path:
+    let
+      string = builtins.toString path;
+      base = builtins.baseNameOf string;
+      hashLength = 33;
+    in
+    if builtins.dirOf string == builtins.storeDir && builtins.stringLength base > hashLength then
+      builtins.substring hashLength (builtins.stringLength base - hashLength) base
+    else
+      base;
+
+  mkSourceDir =
+    path:
+    let
+      checked = dataDirPath "mkSourceDir" path;
+    in
+    builtins.path {
+      path = checked;
+      name = "${sourceNameOf checked}-source";
+    };
+
+  mkEvalDataDirs = lib: dir: dataDirsOf "mkEvalDataDirs" lib.caisson-core.mkEvalDataDir dir;
+
+  mkSourceDirs = lib: dir: dataDirsOf "mkSourceDirs" lib.caisson-core.mkSourceDir dir;
+
   mkLibOverlays =
     lib: dir:
     builtins.mapAttrs (_name: path: lib.caisson-core.mkLibOverlay path) (entriesOf "mkLibOverlays" dir);
@@ -175,6 +283,8 @@ let
     configs = lib: lib.caisson-core.mkModules (root + "/configs");
     libOverlays = lib: lib.caisson-core.mkLibOverlays (root + "/lib-overlays");
     pkgOverlays = lib: lib.caisson-core.mkPkgOverlays (root + "/pkg-overlays");
+    evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs (root + "/eval-data-dirs");
+    sourceDirs = lib: lib.caisson-core.mkSourceDirs (root + "/source-dirs");
   };
 
 in
@@ -186,7 +296,13 @@ in
       mkModules = mkModules final;
       mkLibOverlays = mkLibOverlays final;
       mkPkgOverlays = mkPkgOverlays final;
-      inherit defaultDirs;
+      mkEvalDataDirs = mkEvalDataDirs final;
+      mkSourceDirs = mkSourceDirs final;
+      inherit
+        defaultDirs
+        mkEvalDataDir
+        mkSourceDir
+        ;
     };
   };
 }
