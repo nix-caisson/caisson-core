@@ -1989,11 +1989,13 @@ let
         "history"
         "inputs"
         "libOverlayImports"
+        "libOverlayProjects"
         "libOverlays"
         "moduleProjects"
         "modules"
         "nearest"
         "parent"
+        "pkgOverlayProjects"
         "pkgOverlays"
         "pkgSets"
         "projects"
@@ -2290,6 +2292,7 @@ let
           "pkgOverlays"
           "pkgSets"
           "moduleProjects"
+          "pkgOverlayProjects"
         ];
         lacks = manifest: builtins.all (field: !(manifest ? ${field})) registrationFields;
       in
@@ -5248,6 +5251,62 @@ let
         here = null;
       }
       && builtins.attrNames manifest.moduleProjects.nixos == builtins.attrNames manifest.modules.nixos;
+
+    # Beside each overlay registry, the project each entry came from,
+    # read from the names: an entry that throws when it is read, local
+    # or from a project, is listed with its project, and the entries
+    # beside it compose.
+    lifecycleOverlayProjectsRecordOrigins =
+      let
+        dep = {
+          libOverlays = {
+            default = {
+              overlay = _final: _prev: { fromDep = true; };
+            };
+            wip = throw "work in progress";
+            shadowed = throw "work in progress";
+          };
+          pkgOverlays.wip = throw "work in progress";
+        };
+        composed = core.mkLib {
+          dependencies = { };
+          projects = _dependencies: {
+            inherit dep;
+          };
+          libOverlays = _lib: {
+            here = throw "work in progress";
+            "dep/shadowed" = throw "work in progress";
+          };
+          pkgOverlays = _lib: {
+            here = throw "work in progress";
+          };
+        };
+        manifest = composed.caisson-core.libManifest;
+        coreProjects = builtins.filter (project: project != "caisson-core") (
+          builtins.attrValues (
+            builtins.removeAttrs manifest.libOverlayProjects [
+              "dep/default"
+              "dep/shadowed"
+              "dep/wip"
+              "here"
+            ]
+          )
+        );
+      in
+      composed.fromDep
+      && coreProjects == [ ]
+      && builtins.attrNames manifest.libOverlayProjects == builtins.attrNames manifest.libOverlays
+      && manifest.libOverlayProjects."dep/default" == "dep"
+      && manifest.libOverlayProjects."dep/wip" == "dep"
+      && manifest.libOverlayProjects."dep/shadowed" == null
+      && manifest.libOverlayProjects.here == null
+      && manifest.pkgOverlayProjects == {
+        "dep/wip" = "dep";
+        here = null;
+      }
+      && throws manifest.libOverlays."dep/wip"
+      && throws manifest.pkgOverlays."dep/wip"
+      && throws manifest.libOverlays.here;
 
     # `projects` is refused unless it is a function returning an
     # attribute set. `tryEval` cannot read a message; caisson's

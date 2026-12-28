@@ -200,7 +200,7 @@ exists because some argument of `mkLib` is a function of it.
 | Stage | What it holds | Arguments that receive it | Its manifest lacks |
 | --- | --- | --- | --- |
 | core | caisson-core's entries, with the lib overlay registry on its manifest | `libOverlays`, `libOverlayImports`, `extraLibOverlayImports` | everything below |
-| bootstrap | the core lib plus the selection, which is where the integrations are | `modules`, `configs`, `pkgOverlays` | `modules`, `moduleProjects`, `configs`, `pkgOverlays`, `pkgSets` |
+| bootstrap | the core lib plus the selection, which is where the integrations are | `modules`, `configs`, `pkgOverlays` | `modules`, `moduleProjects`, `configs`, `pkgOverlays`, `pkgOverlayProjects`, `pkgSets` |
 | registered | the same entries, with those registrations on the manifest | `pkgSets` | `pkgSets` |
 | full | the registered lib plus `pkgSets` | none: `mkLib` returns it | nothing |
 
@@ -508,6 +508,15 @@ can keep the entries the composition registered:
   `moduleProjects.<class>.<name>`, beside the module dictionary,
   since a module value cannot carry a field without becoming a
   different module.
+- For lib overlays and package overlays the manifest also holds it by
+  name, under `libOverlayProjects.<name>` and
+  `pkgOverlayProjects.<name>`, beside each registry. A filter on these
+  reads no entry, so an entry that throws when it is read fails only
+  what reads it: its selection, its export, or a check that reads
+  every entry.
+
+The error of an overlay entry that throws when it is read names the
+entry and the project that exports or registers it, in its context.
 
 ### Package overlays
 
@@ -553,6 +562,7 @@ The manifest is the self-description of the composition, recorded at
 | `projects` | what the `projects` function returned |
 | `libOverlays`, `modules`, `pkgOverlays` | the registered dictionaries, with project entries prefixed and local entries winning |
 | `moduleProjects` | where each module came from |
+| `libOverlayProjects`, `pkgOverlayProjects` | where each lib overlay and each package overlay came from, by name |
 | `configs` | the `configs` registration |
 | `pkgSets` | the package configs the `pkgSets` function declared, each finalized |
 | `entries` | the selection in composition order |

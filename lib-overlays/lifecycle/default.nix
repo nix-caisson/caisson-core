@@ -918,9 +918,11 @@ let
     defaultEcosystemSrc = null;
     defaultEcosystemSrcNames = null;
     defaultModuleImports = null;
+    libOverlayProjects = null;
     libOverlays = null;
     moduleProjects = null;
     modules = null;
+    pkgOverlayProjects = null;
     pkgOverlays = null;
     # The selection of the package set a configuration runs on, where
     # a configuration at or above this manifest made one (a `record`
@@ -2516,9 +2518,11 @@ let
         # its imports carry renamed by `projectKey`. An entry that
         # imports its neighbour therefore meets the neighbour in this
         # registry. Each entry records the project that contributed
-        # it in `project`.
+        # it in `project`. An entry is read when it is selected or
+        # exported, and an error it raises then names the entry and the
+        # project (`readingEntry`).
         contributedOverlays =
-          argument:
+          what: argument:
           builtins.foldl' (
             acc: projectName:
             let
@@ -2534,17 +2538,41 @@ let
             in
             acc
             // builtins.mapAttrs (
-              prefixed: entry: contributed (rekeyEntry (projectKey projectName) prefixed entry)
+              prefixed: entry:
+              contributed (
+                rekeyEntry (projectKey projectName) prefixed (
+                  readingEntry "the ${what} `${prefixed}`, which the project `${projectName}` exports" entry
+                )
+              )
             ) (prefixNames projectName ((contributionOf projectName).${argument} or { }))
           ) { } (builtins.attrNames projects);
-        projectLibOverlays = contributedOverlays "libOverlays";
-        projectPkgOverlays = contributedOverlays "pkgOverlays";
+        projectLibOverlays = contributedOverlays "lib overlay" "libOverlays";
+        projectPkgOverlays = contributedOverlays "package overlay" "pkgOverlays";
+
+        # An entry of a registry, read with `what` naming it in the
+        # context of an error that reading it raises.
+        readingEntry = what: entry: builtins.addErrorContext "while reading ${what}" entry;
+
+        # The project an entry of a registry came from, by name, for the
+        # lib overlays and the package overlays: null for a local
+        # registration, the name of the project for a contributed entry.
+        # It is read from the names alone, so an export selector that
+        # keeps the local entries reads no entry.
+        contributedProjects =
+          argument:
+          builtins.foldl' (
+            acc: projectName:
+            acc
+            // builtins.mapAttrs (_: _: projectName) (
+              prefixNames projectName ((contributionOf projectName).${argument} or { })
+            )
+          ) { } (builtins.attrNames projects);
 
         # What the tree registers itself, for either registry: each
         # entry keyed by its name, with `project` null. An entry among
         # its imports keeps the project it carried, if any.
         localOverlays =
-          entries:
+          what: entries:
           let
             carried =
               entry:
@@ -2557,7 +2585,17 @@ let
               };
           in
           builtins.mapAttrs (
-            name: entry: carried (rekeyEntry (key: key) name entry) // { project = null; }
+            entryName: entry:
+            carried (
+              rekeyEntry (key: key) entryName (
+                readingEntry "the ${what} `${entryName}`, which ${
+                  if name == null then "this composition" else "the project `${name}`"
+                } registers" entry
+              )
+            )
+            // {
+              project = null;
+            }
           ) entries;
 
         projectModules = builtins.foldl' (
@@ -2701,9 +2739,13 @@ let
         # `project`: null for a local registration, the project's name
         # for a contributed entry, so an export selector can keep the
         # local entries alone with a filter on that field.
+        # `pkgOverlayProjects` holds the same by name, beside the
+        # registry.
         registeredPkgOverlays = linkRegistry "package overlay" (
-          projectPkgOverlays // localOverlays localPkgOverlays
+          projectPkgOverlays // localOverlays "package overlay" localPkgOverlays
         );
+        registeredPkgOverlayProjects =
+          contributedProjects "pkgOverlays" // builtins.mapAttrs (_: _: null) localPkgOverlays;
 
         # The same construction as the composition's
         # `caisson-core.mkLibOverlay`, bound before the fixpoint
@@ -2740,11 +2782,17 @@ let
         # caisson-core publishes into every composition, which this
         # composition did not register either. An export selector keeps
         # the local entries with a filter on `project == null`.
+        # `libOverlayProjects` holds the same by name, beside the
+        # registry.
         registeredLibOverlays = linkRegistry "lib overlay" (
           builtins.mapAttrs (name: entry: rekeyEntry (key: key) name entry) forcedLibOverlays
           // projectLibOverlays
-          // localOverlays libOverlays
+          // localOverlays "lib overlay" libOverlays
         );
+        registeredLibOverlayProjects =
+          builtins.mapAttrs (_: _: "caisson-core") forcedLibOverlays
+          // contributedProjects "libOverlays"
+          // builtins.mapAttrs (_: _: null) libOverlays;
 
         # caisson-core's forced entries as the core stage composes them:
         # the entries it ships, whatever the registry holds under their
@@ -2949,6 +2997,7 @@ let
             ;
           dependencies = recordedDependencies;
           libOverlays = registeredLibOverlays;
+          libOverlayProjects = registeredLibOverlayProjects;
           inputs = [ ];
           parent = null;
           ancestors = [ ];
@@ -2981,6 +3030,7 @@ let
           modules = registeredModules;
           moduleProjects = registeredModuleProjects;
           pkgOverlays = registeredPkgOverlays;
+          pkgOverlayProjects = registeredPkgOverlayProjects;
         };
 
         # The package configs, declared in the lib phase so that every
