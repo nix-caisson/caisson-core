@@ -3575,6 +3575,45 @@ let
           }
         ) == { };
 
+    # Called with no system in force, a per-system configuration
+    # evaluates nothing and returns no evaluations that hold its
+    # integration as `type`, for a reader of what a plain function of
+    # `{ name, parent }` returns. `finalizeChild` gives `{ }` for it,
+    # for the configuration and for a plain function that returns
+    # what the configuration returns, and the parent holds no child.
+    lifecyclePerSystemConfigurationWithNoSystemHoldsItsIntegration =
+      let
+        composed = core.mkLib { dependencies = { }; };
+        configuration = perSystemStubIntegration "machine" composed (_lib: throw "evaluated with no system");
+        returned = configuration {
+          name = "box";
+          parent = composed.caisson-core.libManifest;
+        };
+        finalize =
+          child:
+          composed.caisson-core.finalizeChild {
+            name = "box";
+            parent = composed.caisson-core.libManifest;
+          } child;
+        top = composed.caisson-core.finalizeTop (
+          stubIntegration "stub" composed (_lib: {
+            children.machine = {
+              direct = configuration;
+              plain = { name, parent }: configuration { inherit name parent; };
+            };
+          })
+        );
+      in
+      composed.caisson-core.isNoEvaluations returned
+      && returned == {
+        _type = "caisson-no-evaluations";
+        type = "machine";
+      }
+      && finalize configuration == { }
+      && finalize ({ name, parent }: configuration { inherit name parent; }) == { }
+      && top.children == { }
+      && top.outputs.marker == null;
+
     # A configuration holds its integration as `type`, read without
     # finalizing it, for a per-system configuration and a
     # configuration evaluated once alike.
@@ -6011,6 +6050,73 @@ let
       }
       && computedPosition.file == here.file
       && computedPosition.line < here.line;
+
+    # A dependency declared as a `follows` that `upgrades` does not name
+    # carries the `native` default updater, as every other dependency
+    # with a `pin` does.
+    lifecycleUpgradeOfFollowsIsNative =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
+        };
+        manifest =
+          (core.mkLib {
+            dependencies = {
+              probe = tree;
+              following = tree // {
+                pin = tree.pin // {
+                  follows = [ "probe" ];
+                };
+              };
+            };
+          }).caisson-core.libManifest;
+      in
+      manifest.dependencies.following.upgrade == {
+        updater = "native";
+        args = { };
+        position = null;
+      };
+
+    # An `upgrades` entry for a dependency declared as a `follows` is
+    # refused where a field of its `upgrade` is read. `pin.follows` is
+    # read there alone, so a library whose `pin.follows` cannot be read
+    # yet, as a flake reader's cannot while the outputs of a flake are
+    # computed, is built, the names of the `upgrade` are read, and the
+    # entries for other dependencies are recorded.
+    lifecycleUpgradeOfFollowsIsRefusedWhereRead =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
+        };
+        libWith =
+          follows:
+          core.mkLib {
+            dependencies = {
+              probe = tree;
+              following = tree // {
+                pin = tree.pin // {
+                  inherit follows;
+                };
+              };
+            };
+            upgrades = {
+              probe.updater = "tag";
+              following.updater = "tag";
+            };
+          };
+        unread = (libWith (throw "pin.follows read")).caisson-core.libManifest;
+        followed = (libWith [ "probe" ]).caisson-core.libManifest;
+      in
+      unread.dependencies.probe.upgrade.updater == "tag"
+      && builtins.attrNames unread.dependencies.following.upgrade == [
+        "args"
+        "position"
+        "updater"
+      ]
+      && throws followed.dependencies.following.upgrade
+      && (libWith null).caisson-core.libManifest.dependencies.following.upgrade.updater == "tag";
 
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an

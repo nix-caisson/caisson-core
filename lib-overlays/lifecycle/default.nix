@@ -603,8 +603,9 @@ let
   # anything else declared where a configuration belongs is refused
   # there. `what` names the declaration in the messages. The result
   # must be a manifest, or, for a configuration evaluated at a
-  # system, its evaluations: an attribute set of manifests by system,
-  # empty where no system is in force.
+  # system, its evaluations: an attribute set of manifests by system.
+  # Where no system is in force such a configuration returns no
+  # evaluations (`isNoEvaluations`), and the result is `{ }`.
   finalizeChild =
     {
       name,
@@ -635,10 +636,18 @@ let
       in
       if isManifest result || isEvaluations result then
         result
+      else if isNoEvaluations result then
+        { }
       else
         builtins.throw "The configuration ${what} did not return a manifest, or manifests by system.";
 
   isManifest = value: builtins.isAttrs value && (value._type or null) == "caisson-manifest";
+
+  # What a per-system configuration returns where no system is in
+  # force: no evaluation, with the integration as `type`
+  # (`mkConfiguration`).
+  isNoEvaluations =
+    value: builtins.isAttrs value && (value._type or null) == "caisson-no-evaluations";
 
   # A deferred configuration: a configuration whose evaluation waits
   # for args, values supplied after the flake is evaluated, such as
@@ -1248,8 +1257,10 @@ let
     "value"
   ];
 
-  # A module evaluation as a configuration: the function of
-  # `{ name, parent }` an integration's constructor returns, which
+  # A module evaluation as a configuration, what an integration's
+  # constructor returns: an attribute set that holds the integration as
+  # `type`, which is read without calling it, and that is called
+  # through `__functor` as a function of `{ name, parent }`, which
   # builds the evaluation's manifest once its name and its parent are
   # known. `final` is the lib the constructor lives in, the lib the
   # configuration is declared under.
@@ -1352,8 +1363,13 @@ let
   # With `perSystem`, the integration evaluates a configuration at a
   # system, and a declared configuration is an evaluation for every
   # system in force where it is declared: the function returns those
-  # evaluations by system, as many as there are systems in force and
-  # none where there are none. In the tree the system sits above the
+  # evaluations by system, as many as there are systems in force.
+  # Where none is in force it evaluates nothing and returns
+  # `{ _type = "caisson-no-evaluations"; type; }` (`isNoEvaluations`),
+  # so the integration can be read from what a plain function of
+  # `{ name, parent }` returns. `finalizeChild` turns that into no
+  # evaluations, `{ }`, so the configuration adds no outputs and no
+  # children to its parent. In the tree the system sits above the
   # name. Each evaluation is a manifest as above, under the name it is
   # declared by, with its system as `system`, and its parent is the
   # system: a manifest of type `system`, named by the system, beneath
@@ -1658,14 +1674,19 @@ let
           '';
     in
     if perSystem then
-      if system == null then
-        evaluations
-      else
+      if system != null then
         builtins.throw ''
           caisson-core.mkConfiguration: the `${type}` integration evaluates its configurations
           per system, so a configuration of it takes its system from where it is declared
           and states no `system`.
         ''
+      else if systems == [ ] then
+        {
+          _type = "caisson-no-evaluations";
+          inherit type;
+        }
+      else
+        evaluations
     else
       once;
 
@@ -2177,12 +2198,49 @@ let
             # carries its default updater under `upgrade`. A dependency
             # without a `pin` has no pin system to move it and is kept as
             # it is.
+            #
+            # A dependency a flake reader returns for an input declared
+            # as a `follows` carries the path it follows as
+            # `pin.follows`. Its tree is the tree of the input it lands
+            # on, and it has no lock entry to move, so an `upgrades`
+            # entry for it is refused. The refusal is raised where a
+            # field of its `upgrade` is read: `pins.flake` reads
+            # `pin.follows` from the lock in `self`, which the outputs of
+            # a flake cannot read while they are being computed, so mkLib
+            # does not read it when it checks `upgrades`. The names of
+            # `upgrade` are fixed, as those of a `pin` are.
             withUpgrade =
               name: dependency:
               if pinned dependency then
-                record dependency // { upgrade = upgrades.${name} or nativeUpgrade; }
+                record dependency
+                // {
+                  upgrade =
+                    if !(upgrades ? ${name}) then
+                      nativeUpgrade
+                    else
+                      let
+                        follows = dependency.pin.follows or null;
+                        checked =
+                          value:
+                          if follows == null then
+                            value
+                          else
+                            builtins.throw ''
+                              mkLib: `upgrades` names `${name}`, which follows `${showFollows follows}`. An input
+                              declared as a `follows` has the tree of the input it follows and no lock entry to
+                              move, so it takes no default updater. The updater of the input it follows moves it.
+                            '';
+                      in
+                      builtins.mapAttrs (_: checked) upgrades.${name};
+                }
               else
                 dependency;
+            showFollows =
+              follows:
+              if builtins.isList follows then
+                builtins.concatStringsSep "/" follows
+              else
+                builtins.toString follows;
           in
           builtins.mapAttrs withUpgrade dependencies;
 
@@ -3385,9 +3443,9 @@ let
         # The package configs, declared in the lib phase so that every
         # evaluation under this lib can read their sets from the
         # manifest. The `pkgSets` function receives the registered lib,
-        # and each config it declares is a function of `{ name, parent }`
-        # that an integration's `mkConfiguration` returned, called here
-        # with its attribute name in `pkgSets` (`stable` for
+        # and each config it declares is a configuration, as an
+        # integration's `mkConfiguration` returns it, or a plain function
+        # of `{ name, parent }`, finalized here with its attribute name in `pkgSets` (`stable` for
         # `pkgSets.stable`) and with the registered manifest as its
         # parent. That manifest lacks
         # `pkgSets`, so the full manifest lists them without containing
@@ -3812,6 +3870,7 @@ in
         isDeferred
         isDeferredConfiguration
         isManifest
+        isNoEvaluations
         manifestOf
         mkArg
         mkDeferredConfiguration
