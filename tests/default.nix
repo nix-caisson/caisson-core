@@ -33,6 +33,14 @@ let
     );
   mkLibAll = args: core.mkLib ({ libOverlayImports = everyRegisteredLibOverlay; } // args);
 
+  # A root built by hand for the tree at `path`, as a reader outside
+  # caisson-core gives one.
+  rootAt = path: {
+    outPath = path;
+    inherit path;
+    dirty = false;
+  };
+
   # A project as each kind of pin reader hands it over, with the `pin`
   # a reader adds. Both export the lib overlay `default` and the module
   # `service` through a manifest.
@@ -1047,6 +1055,7 @@ let
       builtins.functionArgs core.mkLib == {
         dependencies = false;
         root = true;
+        conventions = true;
         name = true;
         systems = true;
         defaultEcosystemSrc = true;
@@ -1977,14 +1986,8 @@ let
         dirs = core.defaultDirs ./fixtures/default-dirs;
         byDirs = core.mkLib {
           dependencies = { };
-          inherit (dirs)
-            modules
-            configs
-            libOverlays
-            pkgOverlays
-            evalDataDirs
-            sourceDirs
-            ;
+          root = rootAt ./fixtures/default-dirs;
+          conventions = core.defaultDirs;
         };
         byHand = core.mkLib {
           dependencies = { };
@@ -2052,18 +2055,11 @@ let
     # directory does not exist registers nothing.
     readersDefaultDirsWithMissingDirectories =
       let
-        dirs = core.defaultDirs ./fixtures/default-dirs-modules-only;
         manifest =
           (core.mkLib {
             dependencies = { };
-            inherit (dirs)
-              modules
-              configs
-              libOverlays
-              pkgOverlays
-              evalDataDirs
-              sourceDirs
-              ;
+            root = rootAt ./fixtures/default-dirs-modules-only;
+            conventions = core.defaultDirs;
           }).caisson-core.libManifest;
       in
       builtins.attrNames manifest.modules == [ "generic" ]
@@ -2073,22 +2069,25 @@ let
       && manifest.evalDataDirs == { }
       && manifest.sourceDirs == { };
 
-    # A mkLib call that registers more than the directories hold binds
-    # the result in a `let` and appends to the argument it extends.
-    readersDefaultDirsAppendThroughALet =
+    # A registry argument that the call gives wins over `conventions`.
+    # It reads the root's path from the manifest of the library it is
+    # handed and adds entries to what the directory holds; `conventions`
+    # gives the arguments the call leaves out.
+    readersDefaultDirsExtendThroughTheRootPath =
       let
-        dirs = core.defaultDirs ./fixtures/default-dirs;
         composed = mkLibAll {
           dependencies = { };
+          root = rootAt ./fixtures/default-dirs;
+          conventions = core.defaultDirs;
           modules =
             lib:
-            dirs.modules lib
+            lib.caisson-core.mkModules (lib.caisson-core.libManifest.root.path + "/modules")
             // {
               structural.extra = lib.caisson-core.mkModule "structural" ./fixtures/modules-dir/generic/core;
             };
           libOverlays =
             lib:
-            dirs.libOverlays lib
+            lib.caisson-core.mkLibOverlays (lib.caisson-core.libManifest.root.path + "/lib-overlays")
             // {
               extra = lib.caisson-core.mkLibOverlay ./fixtures/lib-overlays-dir/extra;
             };
@@ -2102,6 +2101,99 @@ let
       && (builtins.head manifest.modules.structural.extra.imports).config.origin == "generic-core"
       && composed.fromDefaultDirs
       && composed.fromExtra;
+
+    # `conventions` is called with the root's `path`, and each registry
+    # argument the call leaves out or passes as null takes its field.
+    lifecycleConventionsFillFromTheRootPath =
+      let
+        seen = path: {
+          modules = lib: lib.caisson-core.mkModules (path + "/modules");
+          libOverlays = lib: lib.caisson-core.mkLibOverlays (path + "/lib-overlays");
+        };
+        composed = mkLibAll {
+          dependencies = { };
+          root = rootAt ./fixtures/default-dirs;
+          conventions = seen;
+          configs = null;
+        };
+        manifest = composed.caisson-core.libManifest;
+      in
+      (builtins.head manifest.modules.generic.core.imports).config.origin == "default-dirs-module"
+      && composed.fromDefaultDirs
+      && manifest.configs == { }
+      && manifest.root.path == ./fixtures/default-dirs;
+
+    # A `conventions` written for another version of mkLib: a field it
+    # does not give is no registration, and a field that names no
+    # registry argument is ignored.
+    lifecycleConventionsSkew =
+      let
+        older = path: {
+          modules = lib: lib.caisson-core.mkModules (path + "/modules");
+        };
+        newer = path: {
+          modules = lib: lib.caisson-core.mkModules (path + "/modules");
+          aRegistryOfALaterVersion = throw "an unknown field was read";
+        };
+        manifestOf =
+          conventions:
+          (core.mkLib {
+            dependencies = { };
+            root = rootAt ./fixtures/default-dirs;
+            inherit conventions;
+          }).caisson-core.libManifest;
+        registries = manifest: {
+          modules = builtins.attrNames manifest.modules;
+          inherit (manifest)
+            configs
+            pkgOverlays
+            evalDataDirs
+            sourceDirs
+            pkgSets
+            ;
+          libOverlays = builtins.attrNames manifest.libOverlays;
+        };
+      in
+      registries (manifestOf older) == {
+        modules = [ "generic" ];
+        configs = { };
+        pkgOverlays = { };
+        evalDataDirs = { };
+        sourceDirs = { };
+        pkgSets = { };
+        libOverlays = coreNames;
+      }
+      && registries (manifestOf newer) == registries (manifestOf older);
+
+    # `conventions` is refused without a root that names a path, when
+    # it is not a function, and when it returns something other than an
+    # attribute set.
+    lifecycleConventionsRefused =
+      let
+        composedWith = args: core.mkLib ({ dependencies = { }; } // args);
+      in
+      throws (composedWith { conventions = core.defaultDirs; })
+      && throws (composedWith {
+        root = {
+          outPath = ./fixtures/default-dirs;
+          path = null;
+        };
+        conventions = core.defaultDirs;
+      })
+      && throws (composedWith {
+        root = {
+          outPath = ./fixtures/default-dirs;
+        };
+        conventions = core.defaultDirs;
+      })
+      && throws (composedWith {
+        root = rootAt ./fixtures/default-dirs;
+        conventions = core.defaultDirs ./fixtures/default-dirs;
+      })
+      && throws (composedWith {
+        root = rootAt ./fixtures/default-dirs;
+        conventions = _path: [ ];
+      });
 
     # A consumed project's entries join under `<project>/<name>`, their
     # imports of siblings rekeyed with them, and each records the project.
@@ -5767,13 +5859,24 @@ let
           };
         };
         # A root fetched from a working tree: its out path is the copy,
-        # and `workingTree` the directory the copy was made from, which
-        # holds the pin directory.
+        # and `path` the directory the copy was made from, which holds
+        # the pin directory.
         inWorkingTree = core.mkLib {
           inherit (read) dependencies;
           root = {
             outPath = ./fixtures/other-lib-stub;
-            workingTree = ./fixtures;
+            path = ./fixtures;
+            dirty = false;
+          };
+        };
+        # A pin directory inside the root's `path` is stated relative
+        # to the root without reading its `outPath`, as at a flake
+        # caisson top whose `outPath` is `self.outPath`.
+        atPathOnly = core.mkLib {
+          inherit (read) dependencies;
+          root = {
+            outPath = throw "root outPath read";
+            path = ./fixtures;
             dirty = false;
           };
         };
@@ -5786,6 +5889,7 @@ let
       }
       && !((pinOf inside) ? dir)
       && pinOf inWorkingTree == pinOf inside
+      && pinOf atPathOnly == pinOf inside
       && (pinOf outside).dir == ./fixtures/lib-stub
       && (pinOf outside).files.refs == "flake.nix"
       && (pinOf noRoot).dir == ./fixtures/lib-stub;

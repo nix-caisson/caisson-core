@@ -37,14 +37,17 @@
 #                              `caisson-core.mkSourceDir` of the
 #                              library, applied to the directory of the
 #                              entry.
-#   defaultDirs ./.            gives, for a root, the mkLib arguments
-#                              `modules`, `configs`, `libOverlays`,
-#                              `pkgOverlays`, `evalDataDirs` and
-#                              `sourceDirs`, each the reader above
-#                              applied to the directory of that name
-#                              under the root (`modules`, `configs`,
-#                              `lib-overlays`, `pkg-overlays`,
-#                              `eval-data-dirs`, `source-dirs`).
+#   defaultDirs ./.            gives, for the path of a root, the mkLib
+#                              arguments `modules`, `configs`,
+#                              `libOverlays`, `pkgOverlays`,
+#                              `evalDataDirs` and `sourceDirs`, each
+#                              the reader above applied to the
+#                              directory of that name under the path
+#                              (`modules`, `configs`, `lib-overlays`,
+#                              `pkg-overlays`, `eval-data-dirs`,
+#                              `source-dirs`). It is a `conventions`
+#                              for mkLib, which calls it with the
+#                              `path` of its `root`.
 #
 # The entry constructors of the two directory registries:
 #
@@ -77,7 +80,7 @@
 #
 # A directory that does not exist registers nothing: each reader gives
 # the empty set for it, so `defaultDirs` gives every argument whatever
-# the root holds, and a mkLib call inherits the ones it uses.
+# the root holds.
 #
 # A reader belongs to the library it is read from and uses the
 # constructors of that library. The registry functions
@@ -313,8 +316,8 @@ let
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
   # The mkLib arguments that the layout ties to a directory under
-  # `root`. Each takes its reader from the library mkLib hands it, as a
-  # call site written by hand does.
+  # `root`, the path of a root. Each takes its reader from the library
+  # mkLib hands it, as a call site written by hand does.
   defaultDirs = root: {
     modules = lib: lib.caisson-core.mkModules (root + "/modules");
     configs = lib: lib.caisson-core.mkModules (root + "/configs");
