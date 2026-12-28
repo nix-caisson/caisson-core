@@ -244,6 +244,25 @@ refuses "a local package overlay that throws when it is read names the entry and
   "while reading the package overlay \`wip\`, which the project \`here\` registers" \
   "work in progress"
 
+# A registered module that is a plain attribute set, without the
+# closure layer: the refusal names its file and the registry key it is
+# given for, and says when an attribute set is taken.
+wrapperRule="taken only as a wrapper, with \`_file\` and a single entry in \`imports\`,"
+
+refuses "mkModule of a file that holds an attribute set names the file and the registry key" \
+  "builtins.head (lib.caisson-core.mkModule \"flake-parts\" ./tests/fixtures/module-plain-set).imports" \
+  "In module for the registry key \`flake-parts\` imported from \`" \
+  "/tests/fixtures/module-plain-set\`." \
+  "mkModule expects a module function taking the" \
+  "its first arg list, but got a set. An attribute set is" \
+  "$wrapperRule"
+
+refuses "mkModule of a wrapper with two entries in imports says a wrapper has a single entry" \
+  "lib.caisson-core.mkModule \"structural\" { _file = \"wrapped.nix\"; imports = [ ({ closure-lib, ... }: { }) ({ closure-lib, ... }: { }) ]; }" \
+  "In module for the registry key \`structural\`." \
+  "but got a set. An attribute set is" \
+  "$wrapperRule"
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1

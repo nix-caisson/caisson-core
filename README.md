@@ -449,7 +449,7 @@ Under `caisson-core`:
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
-| Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest` |
+| Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `typeOfConfiguration`, `elide`, `isManifest` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
 | Ecosystem sources | `ecosystemSrc` |
 | Lists | `lists.unique`, `lists.zipListsWith`, `lists.init`, `lists.last` |
@@ -742,6 +742,14 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   top ends with. Its name is the name the composition declares on
   `mkLib`, absent when it declares none. Its parent is the lib
   manifest.
+
+`typeOfConfiguration { name; parent; } child` returns the integration
+of the configuration `child` declared as `name` beneath `parent`, the
+`type` of the manifest or evaluations it returns, without evaluating
+it. A per-system configuration with no system in force returns no
+evaluation, and its type is read from the configuration declared
+beneath `parent` with one system in force. The result is null for a
+function that returns neither.
 
 ### Evaluating a configuration with and without its children
 
