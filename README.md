@@ -19,8 +19,12 @@ The unit of composition is an *entry*:
   key = "example.base";   # stable identity: a string, or null
   imports = [ ];          # entries this entry depends on
   overlay = final: prev: { greet = name: "hello, ${name}"; };
+  origin = toString ./base.nix;  # optional: the file it was built from
 }
 ```
+
+`origin` is optional. `mkLibOverlay` and `mkPkgOverlay` set it when
+they build an entry from a file.
 
 `compose` takes a list of entries and produces the composed library
 plus composition metadata:
@@ -53,7 +57,10 @@ in
 - **The key is identity.** A keyed entry appears once no matter how
   many entries import it. The *first* occurrence of a key fixes its
   position; the *last* occurrence supplies its value, so mentioning a
-  key again replaces that entry wholesale. A replacement inherits the
+  key again replaces that entry wholesale. Two occurrences of a key
+  that both carry an `origin`, with different origins, are refused,
+  since one key names one entry. An entry without an `origin`
+  replaces, and is replaced, as described. A replacement inherits the
   replaced entry's position: its imports are pulled into the
   composition, but they land later, guaranteeing reachability rather
   than precedence.
