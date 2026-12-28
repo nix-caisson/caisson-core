@@ -59,9 +59,19 @@
 #                              path, named `<name>-source` after the
 #                              directory, so a derivation that takes it
 #                              as `src` depends on that directory alone
-#                              and not on the whole tree it is in.
+#                              and not on the whole tree it is in. Each
+#                              byte of the name that a store path name
+#                              may not hold is replaced with `-`, a
+#                              store path name that would begin with
+#                              `.-` or `..-` has those dots replaced
+#                              with `-`, and the name is cut to the 211
+#                              bytes a store path name may have
+#                              (`sourceStoreNameOf`).
 #
-# Neither constructor filters files.
+# Neither constructor filters files. mkLib checks the kinds and the
+# entries of both registries, local and contributed: each kind is an
+# attribute set of entries by name, and each entry is a path or a
+# string with store-path context, as the constructors return.
 #
 # A directory that does not exist registers nothing: each reader gives
 # the empty set for it, so `defaultDirs` gives every argument whatever

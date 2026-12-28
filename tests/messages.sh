@@ -117,6 +117,17 @@ refuses "a kind of eval data directories given as a path is refused, with its na
   "the kind \`ssh-keys\` is a path." \
   "\`ssh-keys.<name> = lib.caisson-core.mkEvalDataDir ./dir;\`."
 
+refuses "a kind of eval data directories a project contributes as a path is refused, with the project, the registry, and the kind" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { dep.evalDataDirs.ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }; }).caisson-core.libManifest.evalDataDirs" \
+  "mkLib: the project \`dep\` contributes the kind \`ssh-keys\` of" \
+  "\`evalDataDirs\`, and it is a path. Each kind of" \
+  "\`evalDataDirs.ssh-keys.<name> = ./dir;\`."
+
+refuses "a registry of source directories a project contributes as a string is refused, with the project and the registry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { dep.sourceDirs = \"crates\"; }; }).caisson-core.libManifest.sourceDirs" \
+  "mkLib: the project \`dep\` contributes \`sourceDirs\` as" \
+  "a string without context (\"crates\")."
+
 notDir="is a symlink that does not point to a directory."
 classes="Each entry of the directory is the directory of a class, or a symlink to one, which holds the modules of the class, each a directory that holds a default.nix, or a symlink to such a directory."
 
