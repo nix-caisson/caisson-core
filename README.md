@@ -389,12 +389,24 @@ no list of kinds.
   `nix flake check --no-build`, Nix computes a store copy of a path
   without making it, and a read through that copy fails.
 - `mkSourceDir path` copies the directory to a separate store path,
-  named `<name>-source` after the directory. A derivation that takes
-  it as `src` depends on that directory alone, and not on the whole
-  tree it is in. A read-only evaluation computes the copy, which only
-  flows into derivations, so it evaluates there too.
+  named `<name>-source` after the directory. Each byte of the name
+  that a store path name may not hold is replaced with `-`, so a
+  non-ASCII character gives one `-` per byte. A store path name that
+  would begin with `.-` or `..-` has those dots replaced with `-`, and
+  the name is cut so that the store path name has at most 211 bytes.
+  A derivation that takes it as `src` depends on that directory
+  alone, and not on the whole tree it is in. A read-only evaluation
+  computes the copy, which only flows into derivations, so it
+  evaluates there too.
 - Both take a path and refuse any other value. Neither constructor
   filters files.
+- `mkLib` checks both registries, the local registrations and those
+  a listed project contributes alike. Each kind is an attribute set
+  of entries by name, and each entry is a path or a string with
+  store-path context, which is what the entry constructors return. A
+  kind or an entry of another shape is refused where it is read, and
+  the refusal names it, the registry, and, for a contributed one,
+  the project.
 - Nothing in either registry is for secrets: the entries of both are
   copied into the store, as the tree that holds them is.
 
@@ -606,7 +618,7 @@ The manifest describes the composition and is recorded at
 | --- | --- |
 | `type` | `"lib"` |
 | `name` | the project name as declared on `mkLib`; absent when none is declared |
-| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside the root, and `pin.dir` is kept otherwise. Each dependency that is an attribute set carries `upgrade`, its default updater (see Dependencies and the root) |
+| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside the root's tree or inside `root.workingTree`, and `pin.dir` is kept otherwise. Each dependency that is an attribute set carries `upgrade`, its default updater (see Dependencies and the root) |
 | `root` | the tree being built; null for a composition that is not a caisson top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
@@ -1051,6 +1063,12 @@ caisson framework has readers for flakes, flake-compat and npins).
   out path is read only for a dependency with a `pin.dir`, since
   inside a flake's `outputs` `self.outPath` cannot be read while the
   outputs are being computed.
+- A root that a reader fetched from a working tree names the
+  directory of the tree in that working tree as `workingTree`, a
+  path, such as the root that `pins.gitRoot` of caisson returns. A
+  `pin.dir` inside that directory is recorded relative to the root
+  too, as it would be inside the fetched copy. A `workingTree` that is
+  null or absent names no working tree.
 
 `upgrades` names the default updater for a dependency: the program
 on the workstation that moves it to a newer revision, which a tool

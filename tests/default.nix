@@ -1875,6 +1875,30 @@ let
             projects = _: { dep.sourceDirs.rust-crates.app = "app"; };
           }).caisson-core.libManifest.sourceDirs.rust-crates."dep/app";
 
+    # A kind a project contributes is checked as a local one is, and so
+    # is the registry it belongs to. A refused kind leaves the other
+    # kinds of the registry readable.
+    readersContributedDataDirKindsAreChecked =
+      let
+        manifestWith =
+          project:
+          (core.mkLib {
+            dependencies = { };
+            projects = _: { dep = project; };
+          }).caisson-core.libManifest;
+        oneLevel = manifestWith {
+          evalDataDirs = {
+            ssh-keys = ./fixtures/data-dirs/ssh-keys;
+            flake-pins.dev = ./fixtures/data-dirs/flake-pins/dev;
+          };
+        };
+      in
+      throws oneLevel.evalDataDirs.ssh-keys
+      && throws oneLevel.evalDataDirProjects.ssh-keys
+      && oneLevel.evalDataDirs.flake-pins."dep/dev" == ./fixtures/data-dirs/flake-pins/dev
+      && throws (manifestWith { sourceDirs.rust-crates = "app"; }).sourceDirs.rust-crates
+      && throws (manifestWith { evalDataDirs = ./fixtures/data-dirs; }).evalDataDirs;
+
     # A consumed project's data directories join under
     # `<kind>.<project>/<name>`, beside the local registrations, which
     # win a collision, with the project of each entry beside the

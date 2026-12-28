@@ -2637,6 +2637,38 @@ let
             }
           ) entries;
 
+        # The groups a project contributes to a registry keyed by a
+        # group and then a name, `argument` of its contribution, checked
+        # to be an attribute set of groups, each an attribute set. A
+        # group is checked when it is read.
+        groupedContribution =
+          argument: projectName:
+          let
+            grouped = (contributionOf projectName).${argument} or { };
+            group = if argument == "modules" then "class" else "kind";
+            example = if argument == "modules" then "./module.nix" else "./dir";
+          in
+          if builtins.isAttrs grouped then
+            builtins.mapAttrs (
+              groupName: entries:
+              if builtins.isAttrs entries then
+                entries
+              else
+                builtins.throw ''
+                  mkLib: the project `${projectName}` contributes the ${group} `${groupName}` of
+                  `${argument}`, and it is ${describeDataDir entries}. Each ${group} of
+                  `${argument}` is an attribute set of entries by name, such as
+                  `${argument}.${groupName}.<name> = ${example};`.
+                ''
+            ) grouped
+          else
+            builtins.throw ''
+              mkLib: the project `${projectName}` contributes `${argument}` as
+              ${describeDataDir grouped}. A project's `${argument}` is an attribute set
+              of entries keyed by ${group} and then name, such as
+              `${argument}.<${group}>.<name> = ${example};`.
+            '';
+
         # What consumed projects contribute to a registry keyed by a
         # group and then a name, `argument` of each contribution: the
         # modules by class, and the data directories by kind. Each entry
@@ -2646,7 +2678,7 @@ let
           builtins.foldl' (
             acc: projectName:
             let
-              grouped = (contributionOf projectName).${argument} or { };
+              grouped = groupedContribution argument projectName;
             in
             acc
             // builtins.listToAttrs (
@@ -2671,7 +2703,7 @@ let
           builtins.foldl' (
             acc: projectName:
             let
-              grouped = (contributionOf projectName).${argument} or { };
+              grouped = groupedContribution argument projectName;
             in
             acc
             // builtins.listToAttrs (
