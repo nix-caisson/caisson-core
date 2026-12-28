@@ -209,6 +209,31 @@ refuses "systems that are not a list name what they are" \
   "((import ./.).mkLib { dependencies = { }; systems = \"x86_64-linux\"; }).caisson-core.libManifest" \
   "\`[ \"x86_64-linux\" ]\`), but got a string."
 
+conventionsWith() {
+  printf '((import ./.).mkLib ({ dependencies = { }; conventions = (import ./.).defaultDirs; } // %s)).caisson-core.libManifest' "$1"
+}
+
+refuses "conventions with no root names root and the root readers" \
+  "$(conventionsWith '{ }')" \
+  "mkLib was given \`conventions\` and no \`root\`." \
+  "\`lib.caisson.roots.flake self ./.\` in a flake, \`lib.caisson.roots.git ./.\` in a git working tree"
+
+refuses "conventions with a root whose path is null names root and the root readers" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = null; }; }')" \
+  "mkLib was given \`conventions\` and a \`root\` whose \`path\` is null." \
+  "\`lib.caisson.roots.flake self ./.\` in a flake"
+
+refuses "conventions that is not a function names what was found" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = { }; }')" \
+  "mkLib expects \`conventions\` to be a function of the root's path" \
+  "but got a" \
+  "set."
+
+refuses "conventions that returns something other than an attribute set names what it returned" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = _: [ ]; }')" \
+  "mkLib expects \`conventions\` to return the registry arguments as an" \
+  "but it returned a list for the root's"
+
 refuses "a lib overlay selection that holds an element that is not an entry names it" \
   "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
   "mkLib expects \`libOverlayImports\` to return a list of registered" \

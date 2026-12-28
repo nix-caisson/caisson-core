@@ -1976,13 +1976,22 @@ let
       # with no dependencies passes `dependencies = { };`.
       dependencies,
       # The identity of the tree being built: an attribute set with
-      # `outPath` and the source-info fields of the tree (`rev`,
-      # `dirty` and the like); null for a composition that is not a
-      # top, a library composed inside a test or a check. A root fetched
-      # from a working tree may name the directory of the working tree
-      # it was fetched from as `workingTree`: a pin directory inside
-      # either is recorded relative to the root.
+      # `outPath`, `path`, and the source-info fields of the tree
+      # (`rev`, `dirty` and the like); null for a composition that is
+      # not a caisson top, a library composed inside a test or a check.
+      # `path` is the location of the tree as a path value, such as
+      # `./.` at the call site, or null where the root names none. A
+      # pin directory inside `outPath` or `path` is recorded relative
+      # to the root.
       root ? null,
+      # A function of the root's `path` that returns registry arguments
+      # by name (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
+      # `evalDataDirs`, `sourceDirs`, `pkgSets`), such as
+      # `caisson-core.defaultDirs`. Each of those arguments that the
+      # call leaves out or passes as null takes the field of the same
+      # name, and a field the result lacks gives no registration. A
+      # field that names no registry argument is ignored.
+      conventions ? null,
       # The project's name, e.g. "my-project": the name of the
       # parentless configuration and the namespace its overlays
       # contribute to the composed library.
@@ -2074,18 +2083,61 @@ let
               ${if builtins.isAttrs rawRoot then "set without outPath" else builtins.typeOf rawRoot}.
             '';
 
+        # The registry arguments that `conventions` gives for the root's
+        # `path`, by name. A field is read with `or null`, so a field
+        # that `conventions` does not give is no registration, and a
+        # field that names no registry argument is never read.
+        # `conventions` needs a root with a `path`, since the path is
+        # what it reads the registrations under.
+        rawConventions = resolvedArgs.conventions or null;
+        conventionArgs =
+          let
+            rootReaders = "`lib.caisson.roots.flake self ./.` in a flake, `lib.caisson.roots.git ./.` in a git working tree";
+            result = rawConventions root.path;
+          in
+          if rawConventions == null then
+            { }
+          else if !builtins.isFunction rawConventions then
+            builtins.throw ''
+              mkLib expects `conventions` to be a function of the root's path that
+              returns the registry arguments by name, such as `defaultDirs`, but got a
+              ${builtins.typeOf rawConventions}.
+            ''
+          else if root == null then
+            builtins.throw ''
+              mkLib was given `conventions` and no `root`. `conventions` reads the
+              registrations under the root's `path`; pass a `root` that names it, as the
+              root readers of caisson give one (${rootReaders}).
+            ''
+          else if (root.path or null) == null then
+            builtins.throw ''
+              mkLib was given `conventions` and a `root` whose `path` is null.
+              `conventions` reads the registrations under the root's `path`; pass a
+              `root` that names it, as the root readers of caisson give one
+              (${rootReaders}).
+            ''
+          else if !builtins.isAttrs result then
+            builtins.throw ''
+              mkLib expects `conventions` to return the registry arguments as an
+              attribute set, but it returned a ${builtins.typeOf result} for the root's
+              path `${builtins.toString root.path}`.
+            ''
+          else
+            result;
+
         # The dependencies as the record keeps them: a directory reader's pin
         # files are relative to the directory it read (`pin.dir`), and
         # the record states them relative to the root when the directory
-        # lies inside the root's tree. A directory outside it, or a
-        # composition with no root, keeps `pin.dir`. A root that a
-        # reader fetched from a working tree names that tree's directory
-        # as `workingTree`, such as the root `pins.gitRoot` of caisson
-        # returns, and a directory inside it is stated relative to it.
-        # The root's path is read only for a dependency with a `pin.dir`:
-        # at a flake caisson top the root's out path is `self.outPath`,
-        # which the flake's outputs cannot read while they are being
-        # computed.
+        # lies inside the root's `path` or its `outPath`. A directory
+        # outside both, or a composition with no root, keeps `pin.dir`.
+        # A root that a reader fetched from a git working tree has the
+        # directory in the working tree as its `path` and the fetched
+        # copy as its `outPath`, such as the root `roots.git` of caisson
+        # returns, and a directory inside either is stated relative to
+        # the root. The root's `outPath` is read only for a dependency
+        # with a `pin.dir` outside its `path`: at a flake caisson top
+        # the root's out path is `self.outPath`, which the flake's
+        # outputs cannot read while they are being computed.
         recordedDependencies =
           let
             relativeTo =
@@ -2103,12 +2155,9 @@ let
             relativeToRoot =
               dir:
               let
-                inTree = relativeTo (builtins.toString root.outPath) dir;
+                atPath = if (root.path or null) == null then null else relativeTo (builtins.toString root.path) dir;
               in
-              if inTree == null && (root.workingTree or null) != null then
-                relativeTo (builtins.toString root.workingTree) dir
-              else
-                inTree;
+              if atPath == null then relativeTo (builtins.toString root.outPath) dir else atPath;
             record =
               dependency:
               let
@@ -2337,13 +2386,29 @@ let
           in
           if value == null then default else value;
 
-        rawModules = given "modules" (_lib: { });
-        rawConfigs = given "configs" (_lib: { });
-        rawLibOverlays = given "libOverlays" (_lib: { });
-        rawPkgOverlays = given "pkgOverlays" (_lib: { });
-        rawPkgSets = given "pkgSets" (_lib: { });
-        rawEvalDataDirs = given "evalDataDirs" (_lib: { });
-        rawSourceDirs = given "sourceDirs" (_lib: { });
+        # A registry argument left out, or passed as null, takes the
+        # field of the same name that `conventions` gives, and its
+        # default where `conventions` gives none or is not passed.
+        conventional =
+          name: default:
+          let
+            value = resolvedArgs.${name} or null;
+            convention = conventionArgs.${name} or null;
+          in
+          if value != null then
+            value
+          else if convention != null then
+            convention
+          else
+            default;
+
+        rawModules = conventional "modules" (_lib: { });
+        rawConfigs = conventional "configs" (_lib: { });
+        rawLibOverlays = conventional "libOverlays" (_lib: { });
+        rawPkgOverlays = conventional "pkgOverlays" (_lib: { });
+        rawPkgSets = conventional "pkgSets" (_lib: { });
+        rawEvalDataDirs = conventional "evalDataDirs" (_lib: { });
+        rawSourceDirs = conventional "sourceDirs" (_lib: { });
         rawLibOverlayImports = given "libOverlayImports" (
           lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
@@ -3714,6 +3779,7 @@ let
         dependencies
         (rawUpgrades == null || builtins.deepSeq upgrades true)
         (rawRoot == null || (builtins.isAttrs rawRoot && rawRoot ? outPath) || root)
+        (rawConventions == null || builtins.isAttrs conventionArgs)
         (builtins.isFunction rawModules || modules)
         (builtins.isFunction rawConfigs || configs)
         (builtins.isFunction rawLibOverlays || libOverlays)

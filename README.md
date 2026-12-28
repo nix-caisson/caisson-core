@@ -135,6 +135,10 @@ core.mkLib {
   # `dependencies` is required.
   dependencies = { };
   root = null;
+  conventions = null;                 # a function of the root's path that
+                                      # gives the registry arguments the
+                                      # call leaves out, such as defaultDirs
+                                      # (see Registering from directories)
   defaultEcosystemSrc = dependencies: { some-ecosystem = dependencies.some-pin; };
                           # the tree's default source per ecosystem, by
                           # exact name, selected from `dependencies`; read back
@@ -336,34 +340,51 @@ handed:
   track is not in the flake source, so it registers nothing too.
 - A tree with another layout writes the registrations by hand.
 
-`defaultDirs root` gives the registrations in the table, for the
-directories under `root`, as an attribute set with the names
+`defaultDirs path` gives the registrations in the table, for the
+directories under `path`, as an attribute set with the names
 `modules`, `configs`, `libOverlays`, `pkgOverlays`, `evalDataDirs`,
-and `sourceDirs`. Each value is the function from the table, so a
-`mkLib` call inherits the ones it uses:
+and `sourceDirs`. Each value is the function from the table. Every
+name is present whatever `path` holds.
+
+`defaultDirs` is a `conventions` for `mkLib`. `mkLib` calls
+`conventions` with the `path` of its `root`, and each registry
+argument (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
+`evalDataDirs`, `sourceDirs`, `pkgSets`) that the call leaves out
+or passes as null takes the field of the same name:
 
 ```nix
 core.mkLib {
   dependencies = { };
-  inherit (core.defaultDirs ./.) modules configs libOverlays;
+  root = { outPath = ./.; path = ./.; };
+  conventions = core.defaultDirs;
 }
 ```
 
-`defaultDirs` takes no library, so it is called before one exists,
-from the caisson-core library itself (`core` above). Each function
-it returns still takes its reader from the library `mkLib` hands it.
-Every name is present whatever `root` holds. A call that registers
-more than the directories hold binds the result and appends:
+- A registry argument that the call gives wins over the field of
+  `conventions`.
+- A field that `conventions` does not give is no registration, so a
+  `conventions` written for an older `mkLib` keeps working. A field
+  that names no registry argument is ignored.
+- `conventions` with no `root`, or with a root whose `path` is null,
+  is refused, since the path is what it reads the registrations
+  under. `conventions` that is not a function, or that returns
+  something other than an attribute set, is refused with what it is
+  or returned.
+
+Each function `defaultDirs` returns takes its reader from the library
+`mkLib` hands it. A call that registers more than a directory holds
+gives that argument and reads the root's path from the manifest of
+the library the argument receives:
 
 ```nix
-let
-  dirs = core.defaultDirs ./.;
-in
 core.mkLib {
   dependencies = { };
-  libOverlays = lib: dirs.libOverlays lib // {
-    extra = lib.caisson-core.mkLibOverlay ./extra;
-  };
+  root = { outPath = ./.; path = ./.; };
+  conventions = core.defaultDirs;
+  libOverlays = lib:
+    lib.caisson-core.mkLibOverlays (lib.caisson-core.libManifest.root.path + "/lib-overlays") // {
+      extra = lib.caisson-core.mkLibOverlay ./extra;
+    };
 }
 ```
 
@@ -621,7 +642,7 @@ The manifest describes the composition and is recorded at
 | --- | --- |
 | `type` | `"lib"` |
 | `name` | the project name as declared on `mkLib`; absent when none is declared |
-| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside the root's tree or inside `root.workingTree`, and `pin.dir` is kept otherwise. Each dependency with a `pin` carries `upgrade`, its default updater (see Dependencies and the root) |
+| `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside `root.path` or `root.outPath`, and `pin.dir` is kept otherwise. Each dependency with a `pin` carries `upgrade`, its default updater (see Dependencies and the root) |
 | `root` | the tree being built; null for a composition that is not a caisson top |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
@@ -1057,24 +1078,26 @@ A tree is built from its dependencies. `mkLib` takes them as
 identifies the tree being built. caisson-core reads no pin files: how
 a flake's inputs, a `flake.lock` or another pin system's files become
 `dependencies` and `root` is for a reader written on top of it (the
-caisson framework has readers for flakes, flake-compat and npins).
+caisson framework has pin readers for flakes, flake-compat and npins,
+and root readers for flakes and git working trees).
 
 - A dependency is a tree with an `outPath`, as its pin system hands it
   over, optionally with `pin`, the record of how it is pinned.
+- `root` is `{ outPath; path; dirty; rev; … }`, or null for a
+  composition that is not a caisson top. `outPath` and the
+  source-info fields identify the tree. `path` is where the tree is,
+  as a path value such as `./.` at the call site, or null where the
+  root names none. A reader that fetches the tree from a git working
+  tree gives the directory in the working tree as `path` and the
+  fetched copy as `outPath`.
 - When `pin.dir` names the directory that holds the pin files and
-  that directory lies inside the root's tree, the manifest records
-  the pin files relative to the root.
-- `root` is `{ outPath; dirty; rev; … }`, the source-info fields for
-  the tree, or null for a composition that is not a caisson top. Its
-  out path is read only for a dependency with a `pin.dir`, since
-  inside a flake's `outputs` `self.outPath` cannot be read while the
-  outputs are being computed.
-- A root that a reader fetched from a working tree names the
-  directory of the tree in that working tree as `workingTree`, a
-  path, such as the root that `pins.gitRoot` of caisson returns. A
-  `pin.dir` inside that directory is recorded relative to the root
-  too, as it would be inside the fetched copy. A `workingTree` that is
-  null or absent names no working tree.
+  that directory lies inside `root.path` or `root.outPath`, the
+  manifest records the pin files relative to the root. `root.path`
+  is read first. `root.outPath` is read only for a `pin.dir` outside
+  `root.path`, since inside a flake's `outputs` `self.outPath`
+  cannot be read while the outputs are being computed.
+- `conventions` reads the registrations under `root.path` (see
+  [Registering from directories](#registering-from-directories)).
 
 `upgrades` names the default updater for a dependency: the program
 on the workstation that moves it to a newer revision, which a tool
