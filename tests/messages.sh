@@ -147,6 +147,31 @@ refuses "an extra lib overlay selection that holds an element that is not an ent
   "mkLib expects \`extraLibOverlayImports\` to return a list of registered" \
   "but it returned elements that are not entries: index 0 has type int."
 
+# An overlay entry that throws when it is read: the error names the
+# entry and the project that exports or registers it.
+throwingOverlays='{ wip = throw "work in progress"; }'
+withThrowingOverlays="(import ./.).mkLib { dependencies = { }; name = \"here\"; projects = _: { dep = { libOverlays = $throwingOverlays; pkgOverlays = $throwingOverlays; }; }; libOverlays = _: $throwingOverlays; pkgOverlays = _: $throwingOverlays; }"
+
+refuses "a lib overlay of a project that throws when it is read names the entry and the project" \
+  "($withThrowingOverlays).caisson-core.libManifest.libOverlays.\"dep/wip\"" \
+  "while reading the lib overlay \`dep/wip\`, which the project \`dep\` exports" \
+  "work in progress"
+
+refuses "a package overlay of a project that throws when it is read names the entry and the project" \
+  "($withThrowingOverlays).caisson-core.libManifest.pkgOverlays.\"dep/wip\"" \
+  "while reading the package overlay \`dep/wip\`, which the project \`dep\` exports" \
+  "work in progress"
+
+refuses "a local lib overlay that throws when it is read names the entry and the project" \
+  "($withThrowingOverlays).caisson-core.libManifest.libOverlays.wip" \
+  "while reading the lib overlay \`wip\`, which the project \`here\` registers" \
+  "work in progress"
+
+refuses "a local package overlay that throws when it is read names the entry and the project" \
+  "($withThrowingOverlays).caisson-core.libManifest.pkgOverlays.wip" \
+  "while reading the package overlay \`wip\`, which the project \`here\` registers" \
+  "work in progress"
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1
