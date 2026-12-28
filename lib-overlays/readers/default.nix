@@ -4,12 +4,14 @@
 # conventions fix, so a tree that keeps the layout names only the
 # directory.
 #
-#   mkModules ./modules        reads <dir>/<class>/<name> into the
-#                              class-keyed registrations mkLib takes as
-#                              `modules` and as `configs`; the leaf is
-#                              `caisson-core.mkModule` of the library,
-#                              given the class, applied to the
-#                              directory of the entry.
+#   mkModules ./modules        reads <dir>/<key>/<name> into the
+#                              registrations by registry key that mkLib
+#                              takes as `modules` and as `configs`; the
+#                              leaf is `caisson-core.mkModule` of the
+#                              library, given the registry key, applied
+#                              to the directory of the entry. The key
+#                              is the class under `modules` and the
+#                              integration under `configs`.
 #   mkLibOverlays ./lib-overlays
 #                              reads <dir>/<name> into the registrations
 #                              mkLib takes as `libOverlays`; the leaf is

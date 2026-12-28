@@ -3159,7 +3159,9 @@ let
     # the composition does not declare included. A configuration
     # evaluated once narrows what its children are evaluated for the
     # same way, and a listed system that is not in force where it is
-    # declared is refused.
+    # declared is refused. The manifest records the list checked, and
+    # its outputs and children fail with the refusal whether or not a
+    # configuration nested in it is evaluated per system.
     lifecycleSystemsInForceBeneathAConfiguration =
       let
         composed = core.mkLib {
@@ -3205,10 +3207,22 @@ let
               forChildren.systems = [ "powerpc64le-linux" ];
               children.machine.inner = machine lib (_lib: { });
             });
+            children.stub.wideningOnce = stubIntegration "stub" lib (lib: {
+              forChildren.systems = [ "powerpc64le-linux" ];
+              children.stub.quiet = stubIntegration "stub" lib (_lib: { });
+            });
+            children.stub.wideningChildless = stubIntegration "stub" lib (_lib: {
+              forChildren.systems = [ "powerpc64le-linux" ];
+            });
           })
         );
         x86 = top.children.system.x86_64-linux.children.machine;
         narrowing = top.children.stub.narrowing;
+        refused =
+          manifest:
+          throws manifest.forChildren.systems
+          && throws (builtins.attrNames manifest.outputs)
+          && throws (builtins.attrNames manifest.children);
       in
       builtins.attrNames top.children.system == [
         "aarch64-linux"
@@ -3226,6 +3240,14 @@ let
         x86.outside.children.system.powerpc64le-linux.children.machine.image.outputs.marker
         == "powerpc64le-linux"
       && throws (builtins.attrNames top.children.stub.widening.children.system)
+      && refused top.children.stub.widening
+      && refused top.children.stub.wideningOnce
+      && refused top.children.stub.wideningChildless
+      &&
+        narrowing.forChildren.systems == [
+          "x86_64-linux"
+          "riscv64-linux"
+        ]
       &&
         builtins.attrNames narrowing.children.system == [
           "riscv64-linux"
@@ -3460,6 +3482,22 @@ let
             systems = [ ];
           }
         ) == { };
+
+    # A configuration holds its integration as `type`, read without
+    # finalizing it, for a per-system configuration and a
+    # configuration evaluated once alike.
+    lifecycleConfigurationHoldsItsIntegration =
+      let
+        composed = core.mkLib { dependencies = { }; };
+        configuration =
+          perSystem:
+          composed.caisson-core.mkConfiguration {
+            type = "machine";
+            inherit perSystem;
+            evaluate = _: throw "evaluated";
+          };
+      in
+      (configuration true).type == "machine" && (configuration false).type == "machine";
 
     # The parent that declares configurations holds, in its full
     # manifest, each system under `children.system` with the
@@ -4561,8 +4599,8 @@ let
       in
       holdsFor universe && builtins.all holdsFor sets;
 
-    # What `mkConfiguration` returns is a configuration, a function of
-    # exactly `{ name, parent }`, so a parent finalizes it as it
+    # What `mkConfiguration` returns is a configuration, callable as a
+    # function of exactly `{ name, parent }`, so a parent finalizes it as it
     # finalizes any other. The `record` of an integration is carried on
     # both views and may not name a field mkConfiguration writes. A top is
     # finalized only under a lib that carries a manifest.
@@ -4587,7 +4625,7 @@ let
           parent = recorded.childlessManifest;
         } (configuration { });
       in
-      builtins.functionArgs (configuration { }) == {
+      composed.caisson-core.functions.functionArgs (configuration { }) == {
         name = false;
         parent = false;
       }

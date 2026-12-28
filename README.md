@@ -144,8 +144,8 @@ core.mkLib {
   };                                  # by name (see Dependencies and the root)
   modules = lib: { };                 # class-keyed local registrations,
                                       # given the bootstrap lib
-  configs = lib: { };                 # class-keyed configurations
-                                      # (configs/<class>/<name>), given
+  configs = lib: { };                 # integration-keyed configurations
+                                      # (configs/<integration>/<name>), given
                                       # the bootstrap lib
   libOverlays = lib: { };             # named overlay registrations, given
                                       # the core lib; an entry is made with
@@ -226,7 +226,7 @@ exists because some argument to `mkLib` is a function of it.
   `childless = true`.
 - A registration made at an earlier stage still closes over the full
   lib. The constructors those libs hold (`mkModule` and every
-  class-bound `mkModule` made from it, `mkLibOverlay`, `mkPkgOverlay`)
+  `mkModule` it binds to a registry key, `mkLibOverlay`, `mkPkgOverlay`)
   give `closure-lib` the full lib, whose manifest holds the registry
   the entry joins.
 - A same-key registration replaces one of caisson-core's entries from
@@ -309,7 +309,7 @@ handed:
 | Directory | Registration |
 | --- | --- |
 | `modules/<class>/<name>/default.nix` | `modules = lib: lib.caisson-core.mkModules ./modules;` |
-| `configs/<class>/<name>/default.nix` | `configs = lib: lib.caisson-core.mkModules ./configs;` |
+| `configs/<integration>/<name>/default.nix` | `configs = lib: lib.caisson-core.mkModules ./configs;` |
 | `lib-overlays/<name>/default.nix` | `libOverlays = lib: lib.caisson-core.mkLibOverlays ./lib-overlays;` |
 | `pkg-overlays/<name>/default.nix` | `pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays;` |
 | `eval-data-dirs/<kind>/<name>/` | `evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs;` |
@@ -369,11 +369,14 @@ core.mkLib {
 
 ### Module classes
 
-The first level of a modules directory is the class, whatever its
-name. Each entry registers through `caisson-core.mkModule` in the
-library, given the directory name as the class. caisson-core keeps no
-list of classes. The integration that evaluates a class declares the
-class itself.
+The first level of a directory that `mkModules` reads is the registry
+key, whatever its name. Each entry registers through
+`caisson-core.mkModule` in the library, given the directory name as
+the registry key. Under `modules`, the registry key is the class of
+the module. Under `configs`, it is the name of the integration the
+configuration belongs to: `configs/flake-parts/<name>` holds modules
+of the class `flake`. caisson-core keeps no list of classes. The
+integration that evaluates a class declares the class itself.
 
 ### Data directories
 
@@ -445,7 +448,7 @@ Under `caisson-core`:
 | Group | Names |
 | --- | --- |
 | Composition | `mkLib`, `compose`, `resolve`, `importApply` |
-| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (class-parameterized), `mkEvalDataDir`, `mkSourceDir` |
+| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
@@ -715,8 +718,10 @@ fixpoint sees it.
 
 A configuration is a module evaluation that sits in a tree: a NixOS
 machine, a home, a flake. It learns its name and its parent from
-where it is declared, so a configuration is a function
-`{ name, parent }: <manifest>`.
+where it is declared, so a configuration is called as a function
+`{ name, parent }: <manifest>`. It is an attribute set that holds
+its integration as `type`, which is read without calling it, and
+that is called through `__functor`.
 
 `caisson-core.mkConfiguration { type; evaluate; record ? { }; perSystem ? false; system ? null; }`
 returns one:
@@ -735,9 +740,10 @@ Nothing is evaluated until the manifest the function returns has its
 A configuration is called by `finalizeChild` or `finalizeTop`:
 
 - `finalizeChild { name; parent; } child` calls it with them, after
-  checking with `builtins.functionArgs` that its pattern names exactly
-  `name` and `parent`, and requires a manifest back, or, from a
-  per-system configuration, its evaluations by system.
+  checking that its pattern names exactly `name` and `parent`, and
+  requires a manifest back, or, from a per-system configuration, its
+  evaluations by system. It finalizes a plain function of
+  `{ name, parent }` too.
 - `finalizeTop configuration` finalizes the configuration a caisson
   top ends with. Its name is the name the composition declares on
   `mkLib`, absent when it declares none. Its parent is the lib
@@ -934,7 +940,7 @@ children.
 ### Deferred configurations
 
 A deferred configuration is a function of `{ name, parent, args }`,
-where a configuration is a function of `{ name, parent }`. Its args
+where a configuration is called with `{ name, parent }`. Its args
 are values a deployment tool supplies after the flake is evaluated,
 such as outputs from the resources it applies, and they reach the
 configuration only through `args`.

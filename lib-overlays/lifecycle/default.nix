@@ -579,18 +579,32 @@ let
     in
     if found == [ ] then null else builtins.head found;
 
+  # Whether a value can be called: a function, or an attribute set
+  # with `__functor`.
+  isCallable = value: builtins.isFunction value || (builtins.isAttrs value && value ? __functor);
+
+  # The arguments a callable value names, as `builtins.functionArgs`
+  # gives them for a function (`functions.functionArgs`).
+  callableArgs =
+    value:
+    if builtins.isAttrs value then
+      value.__functionArgs or (callableArgs (value.__functor value))
+    else
+      builtins.functionArgs value;
+
   # Finalize a child configuration. What an integration's
-  # `mkConfiguration` returns is a function `{ name, parent }:
-  # <manifest>`, since a configuration learns its name and its parent
-  # from where it is declared; the parent calls it with the name the
-  # child is declared under and its childless manifest. The
-  # function's pattern must name exactly `name` and `parent`, which
-  # `builtins.functionArgs` reads, so anything else declared where a
-  # configuration belongs is refused there. `what` names the
-  # declaration in the messages. The result must be a manifest, or,
-  # for a configuration evaluated at a system, its evaluations: an
-  # attribute set of manifests by system, empty where no system is in
-  # force.
+  # `mkConfiguration` returns is an attribute set holding the
+  # integration as `type`, callable through `__functor` as a function
+  # `{ name, parent }: <manifest>`, since a configuration learns its
+  # name and its parent from where it is declared; the parent calls
+  # it with the name the child is declared under and its childless
+  # manifest. A plain function of `{ name, parent }` is finalized
+  # too. The pattern must name exactly `name` and `parent`, so
+  # anything else declared where a configuration belongs is refused
+  # there. `what` names the declaration in the messages. The result
+  # must be a manifest, or, for a configuration evaluated at a
+  # system, its evaluations: an attribute set of manifests by system,
+  # empty where no system is in force.
   finalizeChild =
     {
       name,
@@ -604,10 +618,10 @@ let
         parent = false;
       };
     in
-    if !(builtins.isFunction child && builtins.functionArgs child == expected) then
+    if !(isCallable child && callableArgs child == expected) then
       builtins.throw ''
         ${what} is declared with ${
-          if builtins.isFunction child then
+          if isCallable child then
             "a function that does not take exactly `{ name, parent }`"
           else
             "a ${builtins.typeOf child}"
@@ -650,8 +664,8 @@ let
     }:
     if
       !(
-        builtins.isFunction configuration
-        && builtins.functionArgs configuration == {
+        isCallable configuration
+        && callableArgs configuration == {
           name = false;
           parent = false;
           args = false;
@@ -945,6 +959,41 @@ let
     crossChildFrom = null;
   };
 
+  # The systems the configuration of the manifest `parent` states for
+  # the configurations nested in it (`forChildren.systems`), checked:
+  # `stated` where it is null or each system it lists is in force where
+  # the configuration is declared, else a refusal. An evaluation of a
+  # per-system configuration may list any systems. The manifest of a
+  # configuration records the list checked, so the refusal is raised
+  # whether or not a configuration nested in it is evaluated per
+  # system.
+  checkedChildSystems =
+    parent: stated:
+    let
+      atSystem = parent ? system && (parent.type or null) != "system";
+      perSystemEvaluation = atSystem && (parent.parent.type or null) == "system";
+      declaredWith =
+        if atSystem then (inheritedFrom parent.parent).systems or null else parent.systems or null;
+      allowed = if declaredWith == null then [ ] else declaredWith;
+      outside =
+        if perSystemEvaluation then
+          [ ]
+        else
+          builtins.filter (system: !(builtins.elem system allowed)) stated;
+    in
+    if stated == null || outside == [ ] then
+      stated
+    else
+      builtins.throw ''
+        caisson-core: the ${parent.type or "unknown"} configuration ${
+          if parent ? name then "`${parent.name}`" else "at the top"
+        } states the systems ${builtins.concatStringsSep ", " stated} for the
+        configurations nested in it (`forChildren.systems`), and ${builtins.concatStringsSep ", " outside}
+        ${if builtins.length outside == 1 then "is" else "are"} not among the systems in force where it is declared (${
+          if allowed == [ ] then "none" else builtins.concatStringsSep ", " allowed
+        }).
+      '';
+
   # What a manifest beneath `parent` inherits from it: the fields
   # above, with the default selections extended by what `parent`
   # adds for the configurations nested in `parent` (`forChildren`). An
@@ -1018,35 +1067,12 @@ let
           # list it states is taken from the systems in force where it
           # is declared, which for a configuration evaluated once that
           # states its system is the list in force beneath the parent
-          # that declares it.
+          # that declares it (`checkedChildSystems`).
           systems =
             let
               stated = given.systems or null;
-              atSystem = parent ? system && (parent.type or null) != "system";
-              perSystemEvaluation = atSystem && (parent.parent.type or null) == "system";
-              declaredWith =
-                if atSystem then (inheritedFrom parent.parent).systems or null else parent.systems or null;
-              allowed = if declaredWith == null then [ ] else declaredWith;
-              outside =
-                if perSystemEvaluation then
-                  [ ]
-                else
-                  builtins.filter (system: !(builtins.elem system allowed)) stated;
             in
-            if stated == null then
-              parent.systems or null
-            else if outside == [ ] then
-              stated
-            else
-              builtins.throw ''
-                caisson-core: the ${parent.type or "unknown"} configuration ${
-                  if parent ? name then "`${parent.name}`" else "at the top"
-                } states the systems ${builtins.concatStringsSep ", " stated} for the
-                configurations nested in it (`forChildren.systems`), and ${builtins.concatStringsSep ", " outside}
-                ${if builtins.length outside == 1 then "is" else "are"} not among the systems in force where it is declared (${
-                  if allowed == [ ] then "none" else builtins.concatStringsSep ", " allowed
-                }).
-              '';
+            if stated == null then parent.systems or null else checkedChildSystems parent stated;
         }
       else
         { }
@@ -1354,7 +1380,24 @@ let
   # unless it returns `forChildren.systems`. It has to be among the
   # systems in force where the configuration is declared. A per-system
   # configuration takes its system from there, so it may not state one.
+  #
+  # The configuration holds its integration as `type`, which a reader
+  # reads without finalizing it, and it is called as the function
+  # `{ name, parent }` through `__functor`.
   mkConfigurationFor =
+    final: args:
+    let
+      # Applying the pattern checks the arguments when `type` is read.
+      configuration = configurationFor final args;
+    in
+    builtins.seq configuration {
+      inherit (args) type;
+      __functor = _self: configuration;
+    };
+
+  # The function `{ name, parent }` of a configuration
+  # (`mkConfigurationFor`).
+  configurationFor =
     final:
     {
       type,
@@ -1475,19 +1518,28 @@ let
                 lib = final.caisson-core.withManifests { evalManifest = manifest; };
                 inherit manifest;
               };
-              children = if childless then { } else childrenOf childlessManifest (evaluated.children or { });
+              # The checked `forChildren.systems`. A refused list fails
+              # the children of the full manifest, which the output
+              # names of a caisson top read, so it fails every output
+              # whatever is nested in the configuration.
+              childSystems = checkedChildSystems manifest ((evaluated.forChildren or { }).systems or null);
+              children =
+                if childless then
+                  { }
+                else
+                  builtins.seq childSystems (childrenOf childlessManifest (evaluated.children or { }));
               manifest =
                 base
                 // {
                   inherit childless children;
                   value = evaluated.value;
-                  outputs = evaluated.outputs or { };
+                  outputs = builtins.seq childSystems (evaluated.outputs or { });
                   argsNeeded = evaluated.argsNeeded or { };
                   discoverArgs = evaluated.discoverArgs or ({ system }: null);
                   forChildren = {
                     extraDefaultModuleImports = (evaluated.forChildren or { }).extraDefaultModuleImports or { };
                     defaultPkgs = (evaluated.forChildren or { }).defaultPkgs or null;
-                    systems = (evaluated.forChildren or { }).systems or null;
+                    systems = childSystems;
                     unsafeCrossChildReferences = (evaluated.forChildren or { }).unsafeCrossChildReferences or { };
                   };
                   forNearestChildren = {
@@ -1836,7 +1888,7 @@ let
         [ ]
     ) manifest.history;
 
-  # Build a composition-bound, class-parameterized mkModule.
+  # Build a composition-bound mkModule, which takes a registry key.
   # `finalLib` is the composed fixpoint (for closure-lib), bound
   # lazily; a module reaches the registry of the composition that
   # registered it through closure-lib, in the manifest of that
@@ -1860,25 +1912,39 @@ let
           # Everything passed to mkModule takes the closure attrset as its first
           # arg list: `{ closure-lib, mkModule, ... }: <module>`.
           let
+            # `moduleClass` is the registry key the module is given
+            # for, which mkModules reads from the path of the entry
+            # (`<dir>/<key>/<name>`). It need not be the class of the
+            # module: caisson reads the registered configurations of
+            # its flake-parts integration, of the class `flake`, under
+            # the key `flake-parts` (`configs/flake-parts/<name>`).
+            provenance =
+              if requiresImport then
+                "In module for the registry key `${moduleClass}` imported from `${builtins.toString freeformModule}`.\n"
+              else
+                "In module for the registry key `${moduleClass}`.\n";
             applyClosure =
               m:
               if builtins.isFunction m then
                 applyToClosure {
                   kind = "module";
                   pattern = "{ closure-lib, mkModule, ... }";
-                  provenance =
-                    if requiresImport then
-                      "In module of class `${moduleClass}` imported from `${builtins.toString freeformModule}`.\n"
-                    else
-                      "In module of class `${moduleClass}`.\n";
+                  inherit provenance;
                   returns = "the module";
                   closure = closureArgs;
                 } m
               else
                 builtins.throw ''
-                  mkModule (class `${moduleClass}`) expects a module function taking the
+                  ${provenance}mkModule expects a module function taking the
                   closure attrset (`{ closure-lib, mkModule, ... }:`) as
-                  its first arg list, but got a ${builtins.typeOf m}.
+                  its first arg list, but got a ${builtins.typeOf m}.${
+                    if builtins.isAttrs m then
+                      " An attribute set is\n"
+                      + "taken only as a wrapper, with `_file` and a single entry in `imports`,\n"
+                      + "whose entry gets the closure."
+                    else
+                      ""
+                  }
                 '';
             requiresImport = (builtins.isPath freeformModule) || (builtins.isString freeformModule);
           in
