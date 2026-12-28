@@ -61,6 +61,26 @@ refuses "a file among the entries of a package overlays directory is named, with
   "and its entry \`helper.nix\` is a file." \
   "$entry"
 
+dataEntry="Each entry of the directory is a directory, or a symlink to a directory."
+kinds="Each entry of the directory is the directory of a kind, or a symlink to one, which holds the entries of the kind, each a directory, or a symlink to a directory."
+
+refuses "a file among the entries of a kind of eval data directories is named, with what the directory holds" \
+  "(lib.caisson-core.mkEvalDataDirs ./tests/fixtures/data-dirs-stray).ssh-keys.\"notes.md\"" \
+  "mkEvalDataDirs reads" \
+  "/tests/fixtures/data-dirs-stray/ssh-keys\`, and its entry \`notes.md\` is a file." \
+  "$dataEntry"
+
+refuses "a file beside the kinds of source directories is named, with what the directory holds" \
+  "(lib.caisson-core.mkSourceDirs ./tests/fixtures/data-dirs-stray).\"README.md\".\"README.md\"" \
+  "mkSourceDirs reads" \
+  "/tests/fixtures/data-dirs-stray\`, and its entry \`README.md\` is a file." \
+  "$kinds"
+
+refuses "mkEvalDataDir refuses a string, which may name a store copy" \
+  "lib.caisson-core.mkEvalDataDir \"/eval-data-dirs/flake-pins/dev\"" \
+  "caisson-core.mkEvalDataDir expects a path" \
+  "but got a string."
+
 notDir="is a symlink that does not point to a directory."
 classes="Each entry of the directory is the directory of a class, or a symlink to one, which holds the modules of the class, each a directory that holds a default.nix, or a symlink to such a directory."
 

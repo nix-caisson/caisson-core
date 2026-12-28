@@ -151,6 +151,14 @@ core.mkLib {
   pkgOverlays = lib: { };             # named package overlay registrations,
                                       # given the bootstrap lib; an entry is
                                       # made with lib.caisson-core.mkPkgOverlay
+  evalDataDirs = lib: { };            # kind-keyed directories that
+                                      # evaluation reads, given the
+                                      # bootstrap lib; an entry is made
+                                      # with lib.caisson-core.mkEvalDataDir
+  sourceDirs = lib: { };              # kind-keyed directories that end up
+                                      # in the store, given the bootstrap
+                                      # lib; an entry is made with
+                                      # lib.caisson-core.mkSourceDir
   pkgSets = lib: { };                 # package configs by config name, each
                                       # an integration's mkConfiguration
                                       # call, given the registered lib
@@ -177,6 +185,7 @@ The rest of this section is reference, one topic per heading:
   [Overlay registries](#overlay-registries),
   [Registering from directories](#registering-from-directories),
   [Module classes](#module-classes),
+  [Data directories](#data-directories),
   [Libraries loaded from a source](#libraries-loaded-from-a-source);
 - what it holds: [What the composed library carries](#what-the-composed-library-carries),
   [What a registered file receives](#what-a-registered-file-receives),
@@ -200,7 +209,7 @@ exists because some argument to `mkLib` is a function of it.
 | Stage | What it holds | Arguments that receive it | Its manifest lacks |
 | --- | --- | --- | --- |
 | core | caisson-core's entries, with the lib overlay registry on its manifest | `libOverlays`, `libOverlayImports`, `extraLibOverlayImports` | everything below |
-| bootstrap | the core lib plus the selection, which is where the integrations are | `modules`, `configs`, `pkgOverlays` | `modules`, `moduleProjects`, `configs`, `pkgOverlays`, `pkgOverlayProjects`, `pkgSets` |
+| bootstrap | the core lib plus the selection, which is where the integrations are | `modules`, `configs`, `pkgOverlays`, `evalDataDirs`, `sourceDirs` | `modules`, `moduleProjects`, `configs`, `pkgOverlays`, `pkgOverlayProjects`, `evalDataDirs`, `evalDataDirProjects`, `sourceDirs`, `sourceDirProjects`, `pkgSets` |
 | registered | the same entries, with those registrations on the manifest | `pkgSets` | `pkgSets` |
 | full | the registered lib plus `pkgSets` | none: `mkLib` returns it | nothing |
 
@@ -296,21 +305,25 @@ handed:
 | `configs/<class>/<name>/default.nix` | `configs = lib: lib.caisson-core.mkModules ./configs;` |
 | `lib-overlays/<name>/default.nix` | `libOverlays = lib: lib.caisson-core.mkLibOverlays ./lib-overlays;` |
 | `pkg-overlays/<name>/default.nix` | `pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays;` |
+| `eval-data-dirs/<kind>/<name>/` | `evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs;` |
+| `source-dirs/<kind>/<name>/` | `sourceDirs = lib: lib.caisson-core.mkSourceDirs ./source-dirs;` |
 
 - A reader belongs to the lib it is read from, so a composition that
   registers another `caisson-core/readers` entry reads its directories
   with that entry.
 - An entry is a directory holding a `default.nix`, or a symlink to
-  such a directory. A symlink is read as what it points to. Anything
-  else in a directory being read is listed under its name, a symlink
-  to a file and a symlink that points to nothing included, and
-  reading its value throws an error that names it and says what the
-  directory may hold. Listing the
+  such a directory. An entry of `eval-data-dirs` or `source-dirs` is
+  any directory, or a symlink to one, whatever it holds. A symlink is
+  read as what it points to. Anything else in a directory being read
+  is listed under its name, a symlink to a file and a symlink that
+  points to nothing included, and reading its value throws an error
+  that names it and says what the directory may hold. Listing the
   directory does not throw, so an evaluation that reads no stray
   entry succeeds, and one that reads every entry fails. A stray file
   cannot silently vanish from a registry.
-- `mkLibOverlays` applies `mkLibOverlay` to each entry, and
-  `mkPkgOverlays` applies `mkPkgOverlay`.
+- `mkLibOverlays` applies `mkLibOverlay` to each entry,
+  `mkPkgOverlays` applies `mkPkgOverlay`, `mkEvalDataDirs` applies
+  `mkEvalDataDir`, and `mkSourceDirs` applies `mkSourceDir`.
 - A directory that does not exist registers nothing: each reader
   gives the empty set for it. In a flake, a directory git does not
   track is not in the flake source, so it registers nothing too.
@@ -318,9 +331,9 @@ handed:
 
 `defaultDirs root` gives the registrations in the table, for the
 directories under `root`, as an attribute set with the names
-`modules`, `configs`, `libOverlays`, and `pkgOverlays`. Each value is
-the function from the table, so a `mkLib` call inherits the ones it
-uses:
+`modules`, `configs`, `libOverlays`, `pkgOverlays`, `evalDataDirs`,
+and `sourceDirs`. Each value is the function from the table, so a
+`mkLib` call inherits the ones it uses:
 
 ```nix
 core.mkLib {
@@ -355,6 +368,35 @@ library, given the directory name as the class. caisson-core keeps no
 list of classes. The integration that evaluates a class declares the
 class itself.
 
+### Data directories
+
+`evalDataDirs` and `sourceDirs` register directories of files, keyed
+by kind and then name. The first level of `eval-data-dirs` and of
+`source-dirs` is the kind, whatever its name, and caisson-core keeps
+no list of kinds.
+
+- `mkEvalDataDir path` is the path itself, a part of the tree it is
+  in. Its entries are read during evaluation: the `flake.lock` that a
+  pin reader reads, a key file that a configuration reads. It is not
+  copied to the store. In a read-only evaluation, such as
+  `nix flake check --no-build`, Nix computes a store copy of a path
+  without making it, and a read through that copy fails.
+- `mkSourceDir path` copies the directory to a separate store path,
+  named `<name>-source` after the directory. A derivation that takes
+  it as `src` depends on that directory alone, and not on the whole
+  tree it is in. A read-only evaluation computes the copy, which only
+  flows into derivations, so it evaluates there too.
+- Both take a path and refuse any other value. Neither constructor
+  filters files.
+- Nothing in either registry is for secrets: the entries of both are
+  copied into the store, as the tree that holds them is.
+
+A tree whose source sits at its root registers it by hand:
+
+```nix
+sourceDirs = lib: { rust-crates.app = lib.caisson-core.mkSourceDir ./.; };
+```
+
 ### Libraries loaded from a source
 
 Nothing is composed over, and caisson-core ships no entry for any
@@ -384,8 +426,8 @@ Under `caisson-core`:
 | Group | Names |
 | --- | --- |
 | Composition | `mkLib`, `compose`, `resolve`, `importApply` |
-| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (class-parameterized) |
-| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `defaultDirs` |
+| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (class-parameterized), `mkEvalDataDir`, `mkSourceDir` |
+| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest` |
@@ -403,7 +445,8 @@ library that holds no other library.
 
 The registries are in the manifest and nowhere else in the library:
 `libManifest.modules`, `libManifest.configs`,
-`libManifest.libOverlays` and `libManifest.pkgOverlays`. A
+`libManifest.libOverlays`, `libManifest.pkgOverlays`,
+`libManifest.evalDataDirs`, and `libManifest.sourceDirs`. A
 `libOverlayImports` selection refers into `libManifest.libOverlays`,
 and a package set selects from `libManifest.pkgOverlays`.
 
@@ -464,12 +507,12 @@ this form.
 A project is read through `manifestOf`: where it carries a manifest,
 what that manifest exports (`outputs.exports`) is its contribution.
 A project with no manifest is an attribute set with `libOverlays`,
-class-keyed `modules` and `pkgOverlays` dictionaries itself. Its
-entries join the registered dictionaries under `<project>/<name>`, so
-the selections keep per-item choice and a local registration
-wins a name collision. A project with neither a manifest that exports
-entries nor any of these dictionaries is refused, with a message that
-names the project.
+class-keyed `modules`, `pkgOverlays`, and kind-keyed `evalDataDirs`
+and `sourceDirs` dictionaries itself. Its entries join the registered
+dictionaries under `<project>/<name>`, so the selections keep
+per-item choice and a local registration wins a name collision. A
+project with neither a manifest that exports entries nor any of these
+dictionaries is refused, with a message that names the project.
 
 What the function returns for a project depends on which pin reader
 in the caisson framework produced `dependencies`:
@@ -505,6 +548,9 @@ can keep the entries the composition registered:
   `moduleProjects.<class>.<name>`, beside the module dictionary,
   since a module value cannot carry a field without becoming a
   different module.
+- For data directories the manifest holds the same under
+  `evalDataDirProjects.<kind>.<name>` and
+  `sourceDirProjects.<kind>.<name>`, beside each registry.
 - For lib overlays and package overlays the manifest also holds it by
   name, under `libOverlayProjects.<name>` and
   `pkgOverlayProjects.<name>`, beside each registry. A filter on these
@@ -558,8 +604,8 @@ The manifest describes the composition and is recorded at
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
 | `projects` | what the `projects` function returned |
-| `libOverlays`, `modules`, `pkgOverlays` | the registered dictionaries, with project entries prefixed and local entries winning |
-| `moduleProjects` | where each module came from |
+| `libOverlays`, `modules`, `pkgOverlays`, `evalDataDirs`, `sourceDirs` | the registered dictionaries, with project entries prefixed and local entries winning |
+| `moduleProjects`, `evalDataDirProjects`, `sourceDirProjects` | where each module and each data directory came from, by class or kind and then name |
 | `libOverlayProjects`, `pkgOverlayProjects` | where each lib overlay and each package overlay came from, by name |
 | `configs` | the `configs` registration |
 | `pkgSets` | the package configs the `pkgSets` function declared, each finalized |
@@ -600,7 +646,7 @@ the history the stage before it recorded:
 | --- | --- |
 | core | one `layer` event per caisson-core entry, then the lib overlay registrations |
 | bootstrap | one `layer` event per entry it composes that the core stage did not, in composition order: the selection, and a registration replacing a caisson-core entry, which so comes after the entry it replaces |
-| registered | the `modules`, `configs` and `pkgOverlays` registrations |
+| registered | the `modules`, `configs`, `pkgOverlays`, `evalDataDirs` and `sourceDirs` registrations |
 | full | the `pkgSets` registrations |
 
 Each event has:
