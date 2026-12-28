@@ -2198,12 +2198,38 @@ let
             # carries its default updater under `upgrade`. A dependency
             # without a `pin` has no pin system to move it and is kept as
             # it is.
+            #
+            # A dependency a flake reader returns for an input declared
+            # as a `follows` carries the path it follows as
+            # `pin.follows`. Its tree is the tree of the input it lands
+            # on, and it has no lock entry to move, so an `upgrades`
+            # entry for it is refused. The refusal is raised where its
+            # `upgrade` is read: `pins.flake` reads `pin.follows` from
+            # the lock in `self`, which the outputs of a flake cannot read
+            # while they are being computed, so mkLib does not read it
+            # when it checks `upgrades`.
             withUpgrade =
               name: dependency:
               if pinned dependency then
-                record dependency // { upgrade = upgrades.${name} or nativeUpgrade; }
+                record dependency
+                // {
+                  upgrade =
+                    if !(upgrades ? ${name}) then
+                      nativeUpgrade
+                    else if (dependency.pin.follows or null) != null then
+                      builtins.throw ''
+                        mkLib: `upgrades` names `${name}`, which follows `${showFollows dependency.pin.follows}`. An input
+                        declared as a `follows` has the tree of the input it follows and no lock entry to
+                        move, so it takes no default updater. The updater of the input it follows moves it.
+                      ''
+                    else
+                      upgrades.${name};
+                }
               else
                 dependency;
+            showFollows =
+              follows:
+              if builtins.isList follows then builtins.concatStringsSep "/" follows else toString follows;
           in
           builtins.mapAttrs withUpgrade dependencies;
 
@@ -2238,15 +2264,6 @@ let
             known = builtins.attrNames dependencies;
             unknown = builtins.filter (name: !(dependencies ? ${name})) names;
             unpinned = builtins.filter (name: dependencies ? ${name} && !(pinned dependencies.${name})) names;
-            # A dependency a flake reader returns for an input declared
-            # as a `follows` carries the path it follows as
-            # `pin.follows`. Its tree is the tree of the input it lands
-            # on, and it has no lock entry to move.
-            followsOf = name: dependencies.${name}.pin.follows or null;
-            following = builtins.filter (name: followsOf name != null) names;
-            showFollows =
-              follows:
-              if builtins.isList follows then builtins.concatStringsSep "/" follows else toString follows;
             quoted = list: builtins.concatStringsSep ", " (builtins.map (name: "`${name}`") list);
             # A file inside a source in the Nix store, relative to that
             # source (`flake.nix`); any other file as it is.
@@ -2384,16 +2401,6 @@ let
               `pin`, so no pin system moves ${if builtins.length unpinned == 1 then "it" else "them"}. A dependency
               that a pin reader returns has a `pin`; a bare path or string, or an attribute
               set without a `pin`, has none.
-            ''
-          else if following != [ ] then
-            builtins.throw ''
-              mkLib: `upgrades` names ${
-                builtins.concatStringsSep ", " (
-                  builtins.map (name: "`${name}`, which follows `${showFollows (followsOf name)}`") following
-                )
-              }. An input declared as a `follows` has the tree of the input it follows and no
-              lock entry to move, so it takes no default updater. The updater of the input it
-              follows moves it.
             ''
           else
             builtins.mapAttrs entryOf given';

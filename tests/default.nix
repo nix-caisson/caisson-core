@@ -6078,11 +6078,45 @@ let
         position = null;
       };
 
+    # An `upgrades` entry for a dependency declared as a `follows` is
+    # refused where its `upgrade` is read. `pin.follows` is read there
+    # alone, so a library whose `pin.follows` cannot be read yet, as a
+    # flake reader's cannot while the outputs of a flake are computed,
+    # is built, and the entries for other dependencies are recorded.
+    lifecycleUpgradeOfFollowsIsRefusedWhereRead =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
+        };
+        libWith =
+          follows:
+          core.mkLib {
+            dependencies = {
+              probe = tree;
+              following = tree // {
+                pin = tree.pin // {
+                  inherit follows;
+                };
+              };
+            };
+            upgrades = {
+              probe.updater = "tag";
+              following.updater = "tag";
+            };
+          };
+        unread = (libWith (throw "pin.follows read")).caisson-core.libManifest;
+        followed = (libWith [ "probe" ]).caisson-core.libManifest;
+      in
+      unread.dependencies.probe.upgrade.updater == "tag"
+      && unread.name or null == null
+      && throws followed.dependencies.following.upgrade
+      && (libWith null).caisson-core.libManifest.dependencies.following.upgrade.updater == "tag";
+
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an
     # entry for a dependency without a `pin` (a bare path, or an
-    # attribute set with no `pin`), an entry for a dependency whose
-    # `pin.follows` is set, an entry that is not an attribute
+    # attribute set with no `pin`), an entry that is not an attribute
     # set, names no updater, has another field, or names the updater by
     # anything but a non-empty string without a store path, and
     # arguments that are not an attribute set of data. `tryEval` cannot
@@ -6098,11 +6132,6 @@ let
           other = tree;
           bare = ./fixtures/lib-stub;
           handWired.outPath = ./fixtures/pins-plain-dir;
-          following = tree // {
-            pin = tree.pin // {
-              follows = [ "probe" ];
-            };
-          };
         };
         refused = upgrades: throws (core.mkLib { inherit dependencies upgrades; }).caisson-core.libManifest;
         withStorePath = "${./fixtures/lib-stub}";
@@ -6117,7 +6146,6 @@ let
       && refused { missing.updater = "tag"; }
       && refused { bare.updater = "tag"; }
       && refused { handWired.updater = "tag"; }
-      && refused { following.updater = "tag"; }
       && refused { probe = "tag"; }
       && refused { probe = { }; }
       && refused { probe.args.pattern = "x"; }

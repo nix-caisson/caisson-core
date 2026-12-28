@@ -1168,6 +1168,12 @@ dependencies.colmena.upgrade = {
   `pin`, and an entry for a dependency whose `pin.follows` is set, an
   input declared as a `follows`, which has no lock entry to move
   (naming the input it follows).
+- The refusal of an entry for a `follows` input is raised where the
+  dependency's `upgrade` is read. A flake reader reads `pin.follows`
+  from the lock in `self`, which the outputs of a flake cannot read
+  while they are being computed, so `mkLib` does not read it when it
+  checks `upgrades`. The other refusals are raised as soon as the
+  library is used.
 
 ## Tests
 
