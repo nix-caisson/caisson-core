@@ -6079,10 +6079,11 @@ let
       };
 
     # An `upgrades` entry for a dependency declared as a `follows` is
-    # refused where its `upgrade` is read. `pin.follows` is read there
-    # alone, so a library whose `pin.follows` cannot be read yet, as a
-    # flake reader's cannot while the outputs of a flake are computed,
-    # is built, and the entries for other dependencies are recorded.
+    # refused where a field of its `upgrade` is read. `pin.follows` is
+    # read there alone, so a library whose `pin.follows` cannot be read
+    # yet, as a flake reader's cannot while the outputs of a flake are
+    # computed, is built, the names of the `upgrade` are read, and the
+    # entries for other dependencies are recorded.
     lifecycleUpgradeOfFollowsIsRefusedWhereRead =
       let
         tree = {
@@ -6109,7 +6110,11 @@ let
         followed = (libWith [ "probe" ]).caisson-core.libManifest;
       in
       unread.dependencies.probe.upgrade.updater == "tag"
-      && unread.name or null == null
+      && builtins.attrNames unread.dependencies.following.upgrade == [
+        "args"
+        "position"
+        "updater"
+      ]
       && throws followed.dependencies.following.upgrade
       && (libWith null).caisson-core.libManifest.dependencies.following.upgrade.updater == "tag";
 

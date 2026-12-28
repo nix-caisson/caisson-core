@@ -2203,11 +2203,12 @@ let
             # as a `follows` carries the path it follows as
             # `pin.follows`. Its tree is the tree of the input it lands
             # on, and it has no lock entry to move, so an `upgrades`
-            # entry for it is refused. The refusal is raised where its
-            # `upgrade` is read: `pins.flake` reads `pin.follows` from
-            # the lock in `self`, which the outputs of a flake cannot read
-            # while they are being computed, so mkLib does not read it
-            # when it checks `upgrades`.
+            # entry for it is refused. The refusal is raised where a
+            # field of its `upgrade` is read: `pins.flake` reads
+            # `pin.follows` from the lock in `self`, which the outputs of
+            # a flake cannot read while they are being computed, so mkLib
+            # does not read it when it checks `upgrades`. The names of
+            # `upgrade` are fixed, as those of a `pin` are.
             withUpgrade =
               name: dependency:
               if pinned dependency then
@@ -2216,14 +2217,21 @@ let
                   upgrade =
                     if !(upgrades ? ${name}) then
                       nativeUpgrade
-                    else if (dependency.pin.follows or null) != null then
-                      builtins.throw ''
-                        mkLib: `upgrades` names `${name}`, which follows `${showFollows dependency.pin.follows}`. An input
-                        declared as a `follows` has the tree of the input it follows and no lock entry to
-                        move, so it takes no default updater. The updater of the input it follows moves it.
-                      ''
                     else
-                      upgrades.${name};
+                      let
+                        follows = dependency.pin.follows or null;
+                        checked =
+                          value:
+                          if follows == null then
+                            value
+                          else
+                            builtins.throw ''
+                              mkLib: `upgrades` names `${name}`, which follows `${showFollows follows}`. An input
+                              declared as a `follows` has the tree of the input it follows and no lock entry to
+                              move, so it takes no default updater. The updater of the input it follows moves it.
+                            '';
+                      in
+                      builtins.mapAttrs (_: checked) upgrades.${name};
                 }
               else
                 dependency;
