@@ -2237,7 +2237,10 @@ let
                 dependency;
             showFollows =
               follows:
-              if builtins.isList follows then builtins.concatStringsSep "/" follows else toString follows;
+              if builtins.isList follows then
+                builtins.concatStringsSep "/" follows
+              else
+                builtins.toString follows;
           in
           builtins.mapAttrs withUpgrade dependencies;
 
