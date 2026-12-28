@@ -1912,7 +1912,10 @@ let
       # The identity of the tree being built: an attribute set with
       # `outPath` and the source-info fields of the tree (`rev`,
       # `dirty` and the like); null for a composition that is not a
-      # top, a library composed inside a test or a check.
+      # top, a library composed inside a test or a check. A root fetched
+      # from a working tree may name the directory of the working tree
+      # it was fetched from as `workingTree`: a pin directory inside
+      # either is recorded relative to the root.
       root ? null,
       # The project's name, e.g. "my-project": the name of the
       # parentless configuration and the namespace its overlays
@@ -2008,10 +2011,14 @@ let
         # files are relative to the directory it read (`pin.dir`), and
         # the record states them relative to the root when the directory
         # lies inside the root's tree. A directory outside it, or a
-        # composition with no root, keeps `pin.dir`. The root's path is
-        # read only for a dependency with a `pin.dir`: at a flake top the
-        # root's out path is `self.outPath`, which the flake's outputs
-        # cannot read while they are being computed.
+        # composition with no root, keeps `pin.dir`. A root that a
+        # reader fetched from a working tree names that tree's directory
+        # as `workingTree`, such as the root `pins.gitRoot` of caisson
+        # returns, and a directory inside it is stated relative to it.
+        # The root's path is read only for a dependency with a `pin.dir`:
+        # at a flake caisson top the root's out path is `self.outPath`,
+        # which the flake's outputs cannot read while they are being
+        # computed.
         recordedDependencies =
           let
             relativeTo =
@@ -2026,15 +2033,20 @@ let
                 builtins.substring (n + 1) (builtins.stringLength d) d
               else
                 null;
+            relativeToRoot =
+              dir:
+              let
+                inTree = relativeTo (builtins.toString root.outPath) dir;
+              in
+              if inTree == null && (root.workingTree or null) != null then
+                relativeTo (builtins.toString root.workingTree) dir
+              else
+                inTree;
             record =
               dependency:
               let
                 pin = dependency.pin or null;
-                rel =
-                  if pin == null || !(pin ? dir) || root == null then
-                    null
-                  else
-                    relativeTo (builtins.toString root.outPath) pin.dir;
+                rel = if pin == null || !(pin ? dir) || root == null then null else relativeToRoot pin.dir;
               in
               if rel == null then
                 dependency
@@ -2756,18 +2768,57 @@ let
               ${builtins.typeOf rawModules}. Take the argument and ignore it
               (`_lib: { ... }`) if you do not need it.
             '';
+        # A value given where a data directory registry holds a kind or
+        # an entry, as the messages name it.
+        describeDataDir =
+          value:
+          if builtins.isString value && builtins.hasContext value then
+            "a string with store-path context"
+          else if builtins.isString value then
+            "a string without context (${builtins.toJSON value})"
+          else if builtins.isPath value then
+            "a path"
+          else if builtins.isFunction value then
+            "a function"
+          else if builtins.isAttrs value then
+            "an attribute set"
+          else if builtins.isList value then
+            "a list"
+          else if builtins.isInt value then
+            "an integer (${builtins.toJSON value})"
+          else if builtins.isFloat value then
+            "a float (${builtins.toJSON value})"
+          else if builtins.isBool value then
+            "a Boolean (${builtins.toJSON value})"
+          else
+            "null";
+
         # The data directory registrations of the argument `argument`,
         # checked to be a function of the bootstrap lib, which carries
         # the entry constructors as `caisson-core.mkEvalDataDir` and
-        # `caisson-core.mkSourceDir`, that returns an attribute set.
+        # `caisson-core.mkSourceDir`, that returns an attribute set of
+        # kinds, each an attribute set. `constructor` is the entry
+        # constructor of the registry, which the messages suggest. A
+        # kind is checked when it is read.
         checkedDataDirsArgument =
-          argument: raw: usual:
+          argument: constructor: raw: usual:
           if builtins.isFunction raw then
             let
               registered = raw bootstrapLib;
             in
             if builtins.isAttrs registered then
-              registered
+              builtins.mapAttrs (
+                kind: entries:
+                if builtins.isAttrs entries then
+                  entries
+                else
+                  builtins.throw ''
+                    mkLib expects each kind of `${argument}` to be an attribute set of
+                    directories by name, but the kind `${kind}` is ${describeDataDir entries}.
+                    Register each directory of the kind under its name, such as
+                    `${kind}.<name> = lib.caisson-core.${constructor} ./dir;`.
+                  ''
+              ) registered
             else
               builtins.throw ''
                 mkLib expects `${argument}` to return an attribute set of directories
@@ -2781,22 +2832,50 @@ let
               (`lib: { <kind>.<name> = path; }`), usually `${usual}`, but got a
               ${builtins.typeOf raw}. A directory registered by hand is made with
               the entry constructor the library carries, such as
-              `lib: { <kind>.<name> = lib.caisson-core.mkEvalDataDir ./dir; }`.
+              `lib: { <kind>.<name> = lib.caisson-core.${constructor} ./dir; }`.
             '';
         localEvalDataDirs =
-          checkedDataDirsArgument "evalDataDirs" rawEvalDataDirs
+          checkedDataDirsArgument "evalDataDirs" "mkEvalDataDir" rawEvalDataDirs
             "lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs";
         localSourceDirs =
-          checkedDataDirsArgument "sourceDirs" rawSourceDirs
+          checkedDataDirsArgument "sourceDirs" "mkSourceDir" rawSourceDirs
             "lib: lib.caisson-core.mkSourceDirs ./source-dirs";
+
+        # A data directory registry with each entry checked when it is
+        # read: a path, or a string with store-path context, which is
+        # what the entry constructors return. A string without context
+        # may name a store path that is not in the store, or a file
+        # outside it, and anything else is no directory.
+        checkedDataDirs =
+          argument: constructor:
+          builtins.mapAttrs (
+            kind:
+            builtins.mapAttrs (
+              name: entry:
+              if builtins.isPath entry || (builtins.isString entry && builtins.hasContext entry) then
+                entry
+              else
+                builtins.throw ''
+                  mkLib expects each entry of `${argument}` to be a path, or a string with
+                  store-path context such as `lib.caisson-core.mkSourceDir` returns, but
+                  `${kind}.${name}` is ${describeDataDir entry}. Make the entry
+                  with the entry constructor of `${argument}`:
+                  `${kind}.${name} = lib.caisson-core.${constructor} ./dir;`.
+                ''
+            )
+          );
 
         # The data directory registries: consumed projects' entries
         # under `<kind>.<project>/<name>`, then the local registrations,
         # with the project of each entry beside them, as the module
         # registry keeps them.
-        registeredEvalDataDirs = registeredByGroup (contributedByGroup "evalDataDirs") localEvalDataDirs;
+        registeredEvalDataDirs = checkedDataDirs "evalDataDirs" "mkEvalDataDir" (
+          registeredByGroup (contributedByGroup "evalDataDirs") localEvalDataDirs
+        );
         registeredEvalDataDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "evalDataDirs") localEvalDataDirs;
-        registeredSourceDirs = registeredByGroup (contributedByGroup "sourceDirs") localSourceDirs;
+        registeredSourceDirs = checkedDataDirs "sourceDirs" "mkSourceDir" (
+          registeredByGroup (contributedByGroup "sourceDirs") localSourceDirs
+        );
         registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
 
         # The configurations of this tree, keyed by module class then

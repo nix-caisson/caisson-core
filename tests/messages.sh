@@ -81,6 +81,42 @@ refuses "mkEvalDataDir refuses a string, which may name a store copy" \
   "caisson-core.mkEvalDataDir expects a path" \
   "but got a string."
 
+refuses "mkSourceDir refuses a string, with a source directory for its example" \
+  "lib.caisson-core.mkSourceDir \"/source-dirs/crates/app\"" \
+  "caisson-core.mkSourceDir expects a path, such as \`./source-dirs/crates/app\`," \
+  "but got a string."
+
+refuses "a sourceDirs that is not a function suggests the constructor of source directories" \
+  "((import ./.).mkLib { dependencies = { }; sourceDirs = { rust-crates.app = ./.; }; }).caisson-core.libManifest.sourceDirs" \
+  "mkLib expects \`sourceDirs\` to be a function" \
+  "usually \`lib: lib.caisson-core.mkSourceDirs ./source-dirs\`" \
+  "\`lib: { <kind>.<name> = lib.caisson-core.mkSourceDir ./dir; }\`."
+
+# A data directory registry whose entries are checked: an entry that
+# is neither a path nor a string with store-path context, and a kind
+# that is not an attribute set.
+dataDirsWith() {
+  printf '((import ./.).mkLib { dependencies = { }; %s = _: %s; }).caisson-core.libManifest.%s' "$1" "$2" "$1"
+}
+
+refuses "an eval data directory given as a number is refused, with its key and constructor" \
+  "$(dataDirsWith evalDataDirs '{ ssh-keys.admins = 3; }')" \
+  "mkLib expects each entry of \`evalDataDirs\` to be a path, or a string with" \
+  "\`ssh-keys.admins\` is an integer (3)." \
+  "\`ssh-keys.admins = lib.caisson-core.mkEvalDataDir ./dir;\`."
+
+refuses "a source directory given as a string without context is refused, with its key and constructor" \
+  "$(dataDirsWith sourceDirs '{ crates.app = "/src/app"; }')" \
+  "mkLib expects each entry of \`sourceDirs\` to be a path, or a string with" \
+  "\`crates.app\` is a string without context (\"/src/app\")." \
+  "\`crates.app = lib.caisson-core.mkSourceDir ./dir;\`."
+
+refuses "a kind of eval data directories given as a path is refused, with its name and constructor" \
+  "$(dataDirsWith evalDataDirs '{ ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }')" \
+  "mkLib expects each kind of \`evalDataDirs\` to be an attribute set of" \
+  "the kind \`ssh-keys\` is a path." \
+  "\`ssh-keys.<name> = lib.caisson-core.mkEvalDataDir ./dir;\`."
+
 notDir="is a symlink that does not point to a directory."
 classes="Each entry of the directory is the directory of a class, or a symlink to one, which holds the modules of the class, each a directory that holds a default.nix, or a symlink to such a directory."
 
