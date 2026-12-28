@@ -3575,6 +3575,45 @@ let
           }
         ) == { };
 
+    # Called with no system in force, a per-system configuration
+    # evaluates nothing and returns no evaluations that hold its
+    # integration as `type`, for a reader of what a plain function of
+    # `{ name, parent }` returns. `finalizeChild` gives `{ }` for it,
+    # for the configuration and for a plain function that returns
+    # what the configuration returns, and the parent holds no child.
+    lifecyclePerSystemConfigurationWithNoSystemHoldsItsIntegration =
+      let
+        composed = core.mkLib { dependencies = { }; };
+        configuration = perSystemStubIntegration "machine" composed (_lib: throw "evaluated with no system");
+        returned = configuration {
+          name = "box";
+          parent = composed.caisson-core.libManifest;
+        };
+        finalize =
+          child:
+          composed.caisson-core.finalizeChild {
+            name = "box";
+            parent = composed.caisson-core.libManifest;
+          } child;
+        top = composed.caisson-core.finalizeTop (
+          stubIntegration "stub" composed (_lib: {
+            children.machine = {
+              direct = configuration;
+              plain = { name, parent }: configuration { inherit name parent; };
+            };
+          })
+        );
+      in
+      composed.caisson-core.isNoEvaluations returned
+      && returned == {
+        _type = "caisson-no-evaluations";
+        type = "machine";
+      }
+      && finalize configuration == { }
+      && finalize ({ name, parent }: configuration { inherit name parent; }) == { }
+      && top.children == { }
+      && top.outputs.marker == null;
+
     # A configuration holds its integration as `type`, read without
     # finalizing it, for a per-system configuration and a
     # configuration evaluated once alike.
@@ -6012,10 +6051,38 @@ let
       && computedPosition.file == here.file
       && computedPosition.line < here.line;
 
+    # A dependency declared as a `follows` that `upgrades` does not name
+    # carries the `native` default updater, as every other dependency
+    # with a `pin` does.
+    lifecycleUpgradeOfFollowsIsNative =
+      let
+        tree = {
+          outPath = ./fixtures/pins-plain-dir;
+          pin.system = "flake";
+        };
+        manifest =
+          (core.mkLib {
+            dependencies = {
+              probe = tree;
+              following = tree // {
+                pin = tree.pin // {
+                  follows = [ "probe" ];
+                };
+              };
+            };
+          }).caisson-core.libManifest;
+      in
+      manifest.dependencies.following.upgrade == {
+        updater = "native";
+        args = { };
+        position = null;
+      };
+
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an
     # entry for a dependency without a `pin` (a bare path, or an
-    # attribute set with no `pin`), an entry that is not an attribute
+    # attribute set with no `pin`), an entry for a dependency whose
+    # `pin.follows` is set, an entry that is not an attribute
     # set, names no updater, has another field, or names the updater by
     # anything but a non-empty string without a store path, and
     # arguments that are not an attribute set of data. `tryEval` cannot
@@ -6031,6 +6098,11 @@ let
           other = tree;
           bare = ./fixtures/lib-stub;
           handWired.outPath = ./fixtures/pins-plain-dir;
+          following = tree // {
+            pin = tree.pin // {
+              follows = [ "probe" ];
+            };
+          };
         };
         refused = upgrades: throws (core.mkLib { inherit dependencies upgrades; }).caisson-core.libManifest;
         withStorePath = "${./fixtures/lib-stub}";
@@ -6045,6 +6117,7 @@ let
       && refused { missing.updater = "tag"; }
       && refused { bare.updater = "tag"; }
       && refused { handWired.updater = "tag"; }
+      && refused { following.updater = "tag"; }
       && refused { probe = "tag"; }
       && refused { probe = { }; }
       && refused { probe.args.pattern = "x"; }

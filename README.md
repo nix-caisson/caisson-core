@@ -473,7 +473,7 @@ Under `caisson-core`:
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers` |
-| Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest` |
+| Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
 | Ecosystem sources | `ecosystemSrc` |
 | Lists | `lists.unique`, `lists.zipListsWith`, `lists.init`, `lists.last` |
@@ -744,16 +744,30 @@ where it is declared, so a configuration is called as a function
 its integration as `type`, which is read without calling it, and
 that is called through `__functor`.
 
-`caisson-core.mkConfiguration { type; evaluate; record ? { }; perSystem ? false; system ? null; }`
+`caisson-core.mkConfiguration { type; evaluate; class ? null; record ? { }; recordFromEvaluation ? [ ]; perSystem ? false; system ? null; }`
 returns one:
 
 | Argument | Meaning |
 | --- | --- |
 | `type` | the integration name |
-| `evaluate` | the evaluator call. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns `value`, `outputs`, and `children`, the finalized child configurations by integration and then name |
+| `evaluate` | the evaluator call. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns an attribute set of the fields below |
+| `class` | the module class of the evaluation, null for one that has none. The manifest records it as `class` (see [What an evaluation gives the nearest configurations of a class](#what-an-evaluation-gives-the-nearest-configurations-of-a-class)) |
 | `record` | plain data the integration adds to the manifest. It may not name a field `mkConfiguration` writes |
+| `recordFromEvaluation` | the names of fields of the manifest that the evaluation fills in, from the `record` that `evaluate` returns. The names are given here because the fields of a manifest are known before anything evaluates. A name may not name a field `mkConfiguration` writes |
 | `perSystem` | whether the configuration is evaluated once per system (below) |
 | `system` | the system a configuration evaluated once is evaluated for, null for none (below). A per-system configuration may not state one |
+
+`evaluate` returns:
+
+| Field | What it holds |
+| --- | --- |
+| `value` | the evaluation as the evaluator returned it. It is required |
+| `outputs` | the integration's references into the value, `{ }` where it is left out |
+| `children` | the finalized child configurations by integration and then name, `{ }` where it is left out |
+| `forChildren`, `forNearestChildren`, `forDirectChildren` | what the evaluation gives the configurations beneath it (sections below) |
+| `argsNeeded`, `discoverArgs` | the args the evaluation takes and the program that finds them (see [Deferred configurations](#deferred-configurations)) |
+| `record` | an attribute set whose fields named in `recordFromEvaluation` the manifest holds under those names. A field it leaves out is null on the manifest, and a field not named in `recordFromEvaluation` is not read |
+| `events` | the events the evaluation records, in the order they happened, each with its `operation` (`declaration` for what is handed to the evaluator), its `key` and its `origin`, `{ project, file }`. They are read from the childless evaluation. The manifest's `history` is the history of its parent, then these events, each with the manifest's name path, its type and its index within its operation, then, on the full manifest, what the configurations beneath add |
 
 Nothing is evaluated until the manifest the function returns has its
 `value`, `outputs` or `children` read.
@@ -764,7 +778,9 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   checking that its pattern names exactly `name` and `parent`, and
   requires a manifest back, or, from a per-system configuration, its
   evaluations by system. It finalizes a plain function of
-  `{ name, parent }` too.
+  `{ name, parent }` too. A per-system configuration with no system
+  in force returns no evaluations (below), and `finalizeChild` gives
+  `{ }` for it.
 - `finalizeTop configuration` finalizes the configuration a caisson
   top ends with. Its name is the name the composition declares on
   `mkLib`, absent when it declares none. Its parent is the lib
@@ -809,8 +825,15 @@ An integration whose configurations are built for one system at a
 time, such as NixOS, passes `perSystem = true`. Such a configuration
 has one evaluation for each system it is evaluated for, and
 finalizing it returns those evaluations by system. There are as many
-as there are systems, also for a single system, and none when there
-is no system. Nothing is refused.
+as there are systems, also for a single system. Nothing is refused.
+
+When no system is in force, calling the configuration evaluates
+nothing and returns no evaluations,
+`{ _type = "caisson-no-evaluations"; type = <integration>; }`, which
+`isNoEvaluations` recognizes. It holds the integration as `type`, so a
+reader of what a plain function of `{ name, parent }` returns reads
+the integration there too. `finalizeChild` gives `{ }` for it, so the
+configuration adds no outputs and no children to its parent.
 
 In the tree the system sits above the name:
 
@@ -1141,8 +1164,10 @@ dependencies.colmena.upgrade = {
   could carry code for the workstation to run, and `mkLib` refuses it,
   as it refuses an entry with fields other than `updater` and `args`,
   an entry that names no dependency in `dependencies` (naming the
-  dependencies there are), and an entry for a dependency without a
-  `pin`.
+  dependencies there are), an entry for a dependency without a
+  `pin`, and an entry for a dependency whose `pin.follows` is set, an
+  input declared as a `follows`, which has no lock entry to move
+  (naming the input it follows).
 
 ## Tests
 

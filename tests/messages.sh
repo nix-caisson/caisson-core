@@ -184,6 +184,11 @@ refuses "an upgrades entry for a dependency without a pin names it and says no p
   "mkLib: \`upgrades\` names \`probe\`, given in \`dependencies\` without a" \
   "\`pin\`, so no pin system moves it."
 
+refuses "an upgrades entry for a dependency that follows another input names it and the input it follows" \
+  "((import ./.).mkLib { dependencies = { probe = { outPath = ./tests/fixtures/pins-plain-dir; pin.system = \"flake\"; }; nixpkgs-lib = { outPath = ./tests/fixtures/pins-plain-dir; pin = { system = \"flake\"; follows = [ \"probe\" ]; }; }; }; upgrades.nixpkgs-lib.updater = \"tag\"; }).caisson-core.libManifest" \
+  "mkLib: \`upgrades\` names \`nixpkgs-lib\`, which follows \`probe\`. An input declared as a" \
+  "no default updater."
+
 refuses "an upgrades entry given as a string is described as that string" \
   "$(upgradesWith '"tag"')" \
   "mkLib: \`upgrades.probe\` is a string (\"tag\"). An entry of \`upgrades\` names a"
