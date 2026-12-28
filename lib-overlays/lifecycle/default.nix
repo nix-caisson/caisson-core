@@ -579,18 +579,32 @@ let
     in
     if found == [ ] then null else builtins.head found;
 
+  # Whether a value can be called: a function, or an attribute set
+  # with `__functor`.
+  isCallable = value: builtins.isFunction value || (builtins.isAttrs value && value ? __functor);
+
+  # The arguments a callable value names, as `builtins.functionArgs`
+  # gives them for a function (`functions.functionArgs`).
+  callableArgs =
+    value:
+    if builtins.isAttrs value then
+      value.__functionArgs or (callableArgs (value.__functor value))
+    else
+      builtins.functionArgs value;
+
   # Finalize a child configuration. What an integration's
-  # `mkConfiguration` returns is a function `{ name, parent }:
-  # <manifest>`, since a configuration learns its name and its parent
-  # from where it is declared; the parent calls it with the name the
-  # child is declared under and its childless manifest. The
-  # function's pattern must name exactly `name` and `parent`, which
-  # `builtins.functionArgs` reads, so anything else declared where a
-  # configuration belongs is refused there. `what` names the
-  # declaration in the messages. The result must be a manifest, or,
-  # for a configuration evaluated at a system, its evaluations: an
-  # attribute set of manifests by system, empty where no system is in
-  # force.
+  # `mkConfiguration` returns is an attribute set holding the
+  # integration as `type`, callable through `__functor` as a function
+  # `{ name, parent }: <manifest>`, since a configuration learns its
+  # name and its parent from where it is declared; the parent calls
+  # it with the name the child is declared under and its childless
+  # manifest. A plain function of `{ name, parent }` is finalized
+  # too. The pattern must name exactly `name` and `parent`, so
+  # anything else declared where a configuration belongs is refused
+  # there. `what` names the declaration in the messages. The result
+  # must be a manifest, or, for a configuration evaluated at a
+  # system, its evaluations: an attribute set of manifests by system,
+  # empty where no system is in force.
   finalizeChild =
     {
       name,
@@ -604,10 +618,10 @@ let
         parent = false;
       };
     in
-    if !(builtins.isFunction child && builtins.functionArgs child == expected) then
+    if !(isCallable child && callableArgs child == expected) then
       builtins.throw ''
         ${what} is declared with ${
-          if builtins.isFunction child then
+          if isCallable child then
             "a function that does not take exactly `{ name, parent }`"
           else
             "a ${builtins.typeOf child}"
@@ -623,50 +637,6 @@ let
         result
       else
         builtins.throw "The configuration ${what} did not return a manifest, or manifests by system.";
-
-  # The integration of the configuration `child` declared as `name`
-  # beneath `parent`, the `type` of what it returns, read without
-  # evaluating it, or null for a value that returns no manifest. A
-  # per-system configuration with no system in force returns no
-  # evaluation to read it from, so it is read from the configuration
-  # declared beneath `parent` with one system in force, whose
-  # evaluation is not read.
-  typeOfConfiguration =
-    { name, parent }:
-    child:
-    let
-      typeOf =
-        result:
-        if isManifest result || isDeferred result then
-          result.type
-        else if isEvaluations result && result != { } then
-          (builtins.head (builtins.attrValues result)).type
-        else
-          null;
-      finalized = child { inherit name parent; };
-      withOneSystem =
-        parent
-        // {
-          systems = [ "probe" ];
-        }
-        // (
-          if parent ? forChildren then
-            {
-              forChildren = parent.forChildren // {
-                systems = null;
-              };
-            }
-          else
-            { }
-        );
-    in
-    if finalized == { } then
-      typeOf (child {
-        inherit name;
-        parent = withOneSystem;
-      })
-    else
-      typeOf finalized;
 
   isManifest = value: builtins.isAttrs value && (value._type or null) == "caisson-manifest";
 
@@ -694,8 +664,8 @@ let
     }:
     if
       !(
-        builtins.isFunction configuration
-        && builtins.functionArgs configuration == {
+        isCallable configuration
+        && callableArgs configuration == {
           name = false;
           parent = false;
           args = false;
@@ -1410,7 +1380,24 @@ let
   # unless it returns `forChildren.systems`. It has to be among the
   # systems in force where the configuration is declared. A per-system
   # configuration takes its system from there, so it may not state one.
+  #
+  # The configuration holds its integration as `type`, which a reader
+  # reads without finalizing it, and it is called as the function
+  # `{ name, parent }` through `__functor`.
   mkConfigurationFor =
+    final: args:
+    let
+      # Applying the pattern checks the arguments when `type` is read.
+      configuration = configurationFor final args;
+    in
+    builtins.seq configuration {
+      inherit (args) type;
+      __functor = _self: configuration;
+    };
+
+  # The function `{ name, parent }` of a configuration
+  # (`mkConfigurationFor`).
+  configurationFor =
     final:
     {
       type,
@@ -1901,7 +1888,7 @@ let
         [ ]
     ) manifest.history;
 
-  # Build a composition-bound, class-parameterized mkModule.
+  # Build a composition-bound mkModule, which takes a registry key.
   # `finalLib` is the composed fixpoint (for closure-lib), bound
   # lazily; a module reaches the registry of the composition that
   # registered it through closure-lib, in the manifest of that
@@ -3766,7 +3753,6 @@ in
         mkLib
         namePathOf
         pkgOverlaysFor
-        typeOfConfiguration
         ;
       mkConfiguration = mkConfigurationFor final;
       finalizeTop = finalizeTopFor final;

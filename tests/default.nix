@@ -3483,38 +3483,21 @@ let
           }
         ) == { };
 
-    # The integration of a configuration is read without evaluating
-    # it: the type of the manifest it returns, of its evaluations by
-    # system, or, for a per-system configuration with no system in
-    # force, of the configuration beneath a parent with one system in
-    # force. A function that returns no manifest has none.
-    lifecycleTypeOfConfigurationReadsTheIntegrationWithoutEvaluating =
+    # A configuration holds its integration as `type`, read without
+    # finalizing it, for a per-system configuration and a
+    # configuration evaluated once alike.
+    lifecycleConfigurationHoldsItsIntegration =
       let
-        typeUnder =
-          composed: configuration:
-          composed.caisson-core.typeOfConfiguration {
-            name = "probe";
-            parent = composed.caisson-core.libManifest;
-          } configuration;
-        noSystems = core.mkLib { dependencies = { }; };
-        emptySystems = core.mkLib {
-          dependencies = { };
-          systems = [ ];
-        };
-        oneSystem = core.mkLib {
-          dependencies = { };
-          systems = [ "x86_64-linux" ];
-        };
-        machine = lib: perSystemStubIntegration "machine" lib (_lib: throw "evaluated");
-        holder = lib: stubIntegration "holder" lib (_lib: throw "evaluated");
+        composed = core.mkLib { dependencies = { }; };
+        configuration =
+          perSystem:
+          composed.caisson-core.mkConfiguration {
+            type = "machine";
+            inherit perSystem;
+            evaluate = _: throw "evaluated";
+          };
       in
-      typeUnder noSystems (machine noSystems) == "machine"
-      && typeUnder emptySystems (machine emptySystems) == "machine"
-      && typeUnder oneSystem (machine oneSystem) == "machine"
-      && typeUnder noSystems (holder noSystems) == "holder"
-      && typeUnder oneSystem (holder oneSystem) == "holder"
-      && typeUnder noSystems ({ name, parent }: { }) == null
-      && typeUnder noSystems ({ name, parent }: "no manifest") == null;
+      (configuration true).type == "machine" && (configuration false).type == "machine";
 
     # The parent that declares configurations holds, in its full
     # manifest, each system under `children.system` with the
@@ -4616,8 +4599,8 @@ let
       in
       holdsFor universe && builtins.all holdsFor sets;
 
-    # What `mkConfiguration` returns is a configuration, a function of
-    # exactly `{ name, parent }`, so a parent finalizes it as it
+    # What `mkConfiguration` returns is a configuration, callable as a
+    # function of exactly `{ name, parent }`, so a parent finalizes it as it
     # finalizes any other. The `record` of an integration is carried on
     # both views and may not name a field mkConfiguration writes. A top is
     # finalized only under a lib that carries a manifest.
@@ -4642,7 +4625,7 @@ let
           parent = recorded.childlessManifest;
         } (configuration { });
       in
-      builtins.functionArgs (configuration { }) == {
+      composed.caisson-core.functions.functionArgs (configuration { }) == {
         name = false;
         parent = false;
       }
