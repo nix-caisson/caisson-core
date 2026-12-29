@@ -705,7 +705,17 @@ let
   # system, its evaluations: an attribute set of manifests by system.
   # Where no system is in force such a configuration returns no
   # evaluations (`isNoEvaluations`), and the result is `{ }`.
-  finalizeChild =
+  #
+  # `crossChildLevels` is what the evaluation that finalizes the child
+  # gives the configurations nested in it of the classes it names in
+  # `unsafeCrossChildReferences` (`crossChildLevelsBeneath`). The lib
+  # of a full evaluation carries a `finalizeChild` bound to it
+  # (`withEvaluation`), and the exported `finalizeChild` is bound to
+  # none. A configuration made by `mkConfiguration` receives it with
+  # its parent, which strips it (`configurationFor`), so no manifest
+  # holds it.
+  finalizeChildWith =
+    crossChildLevels:
     {
       name,
       parent,
@@ -731,7 +741,11 @@ let
       ''
     else
       let
-        result = child { inherit name parent; };
+        result = child {
+          inherit name;
+          parent =
+            if child ? ${configurationMarker} then withCrossChildLevels crossChildLevels parent else parent;
+        };
       in
       if isManifest result || isEvaluations result then
         result
@@ -739,6 +753,30 @@ let
         { }
       else
         builtins.throw "The configuration ${what} did not return a manifest, or manifests by system.";
+
+  finalizeChild = finalizeChildWith noCrossChildLevels;
+
+  # What an evaluation gives the configurations nested in it through
+  # `unsafeCrossChildReferences`, where it gives nothing.
+  noCrossChildLevels = {
+    from = { };
+    nearest = { };
+    direct = { };
+  };
+
+  # The attribute that carries `crossChildLevels` beside a parent on
+  # the way into `configurationFor`, which removes it.
+  crossChildLevelsKey = "_crossChildLevels";
+
+  # The attribute that marks a configuration `mkConfiguration` made,
+  # which `finalizeChild` and `deferChild` hand `crossChildLevels`.
+  configurationMarker = "_caissonConfiguration";
+
+  # `parent` carrying `crossChildLevels` into a configuration. Nothing
+  # of `crossChildLevels` is read here, so finalizing a child does not
+  # evaluate its parent.
+  withCrossChildLevels =
+    crossChildLevels: parent: parent // { ${crossChildLevelsKey} = crossChildLevels; };
 
   isManifest = value: builtins.isAttrs value && (value._type or null) == "caisson-manifest";
 
@@ -814,10 +852,15 @@ let
   # arg the caller did not give fails when it is read, and names
   # itself. Every tool that finalizes a deferred configuration calls
   # this function, as does a parent that gives its deferred children
-  # their args.
+  # their args. The parent the call receives carries
+  # `crossChildLevels`, as for `finalizeChild`; the entry holds the
+  # parent without it.
   isDeferred = value: builtins.isAttrs value && (value._type or null) == "caisson-deferred";
 
-  deferChild =
+  deferChild = deferChildWith noCrossChildLevels;
+
+  deferChildWith =
+    crossChildLevels:
     {
       name,
       parent,
@@ -836,7 +879,8 @@ let
           { args, argsSource }:
           let
             manifest = child.configuration {
-              inherit name parent;
+              inherit name;
+              parent = withCrossChildLevels crossChildLevels parent;
               args = fillArgs manifest.argsNeeded args;
             };
           in
@@ -1061,10 +1105,6 @@ let
     root = null;
     dependencies = null;
     systems = null;
-    # By class, the level whose full evaluation the configurations of
-    # that class beneath read, as `forChildren.unsafeCrossChildReferences`
-    # gave it: the childless manifest of the nearest parent that set it.
-    crossChildFrom = null;
   };
 
   # The systems the configuration of the manifest `parent` states for
@@ -1127,13 +1167,6 @@ let
   # the descendants of that configuration inherit. So does it leave out the
   # entries a configuration received from its parent's
   # `forDirectChildren`, which carry `direct = true`.
-  #
-  # `crossChildFrom` holds, by class, the level whose full evaluation
-  # the configurations of that class beneath read
-  # (`forChildren.unsafeCrossChildReferences`), or null for a class the
-  # nearest parent that set it set to false: `parent` itself, or null,
-  # for a class it sets, else what reached `parent`, so the nearest
-  # parent that set it wins.
   inheritedFrom =
     parent:
     let
@@ -1146,10 +1179,6 @@ let
     builtins.intersectAttrs inheritedFields parent
     // {
       nearestPending = nearestPendingBeneath parent;
-      nearestCrossPending = nearestCrossPendingBeneath parent;
-      crossChildFrom =
-        (parent.crossChildFrom or { })
-        // crossLevelsSetBy parent ((parent.forChildren or { }).unsafeCrossChildReferences or { });
     }
     // (if parent ? defaultModuleImports then { defaultModuleImports = defaultsAbove; } else { })
     // (
@@ -1245,23 +1274,50 @@ let
   # setting off.
   crossLevelsSetBy = level: builtins.mapAttrs (_: on: if on then level else null);
 
-  # The settings of `forNearestChildren.unsafeCrossChildReferences`
-  # that a manifest beneath `parent` receives, by class: the childless
-  # manifest of the level that set it to true, or null where it set it
-  # to false. They pass on as the additions
-  # for the nearest children do (`nearestPendingBeneath`): a
-  # configuration of class C connects the setting for C and passes it
-  # no further. A level's own setting replaces one that reached it, so
-  # the nearest parent that set it wins.
-  nearestCrossPendingBeneath =
-    parent:
+  # What the full evaluation `full` of a configuration gives the
+  # configurations it finalizes through `unsafeCrossChildReferences`,
+  # given `crossChildLevels`, what reached that configuration, and
+  # `childless`, its childless manifest, which the settings are read
+  # from. Each of the three fields holds, by class, the full manifest
+  # of the level that set it to true, or null where that level set it
+  # to false:
+  #
+  # - `from`, the settings through `forChildren`: those that reached
+  #   the configuration, replaced by those the configuration makes, so
+  #   the nearest parent that set it wins.
+  # - `nearest`, the settings through `forNearestChildren`, which pass
+  #   on as the additions for the nearest children do
+  #   (`nearestPendingBeneath`): a configuration of class C connects
+  #   the setting for C and passes it no further, and the settings the
+  #   configuration makes replace those that reached it.
+  # - `direct`, the settings the configuration makes through
+  #   `forDirectChildren`.
+  #
+  # A system between a configuration and those it evaluates per
+  # system is no level, so the configurations at the system receive
+  # these as they are. They travel through the `finalizeChild` and
+  # `deferChild` of the lib of the full evaluation (`withEvaluation`),
+  # and no manifest holds them, so a configuration reads the full
+  # evaluation of a level only as its `crossChildLevel`.
+  crossChildLevelsBeneath =
+    crossChildLevels: childless: full:
     let
-      reached = parent.nearestCrossPending or { };
-      connectedHere = parent.class or null;
-      passed = if connectedHere == null then reached else builtins.removeAttrs reached [ connectedHere ];
+      setBy =
+        container: crossLevelsSetBy full ((childless.${container} or { }).unsafeCrossChildReferences or { });
+      connectedHere = childless.class or null;
     in
-    passed
-    // crossLevelsSetBy parent ((parent.forNearestChildren or { }).unsafeCrossChildReferences or { });
+    {
+      from = crossChildLevels.from // setBy "forChildren";
+      nearest =
+        (
+          if connectedHere == null then
+            crossChildLevels.nearest
+          else
+            builtins.removeAttrs crossChildLevels.nearest [ connectedHere ]
+        )
+        // setBy "forNearestChildren";
+      direct = setBy "forDirectChildren";
+    };
 
   # The fields a configuration of class `class` inherits from `parent`
   # (`inheritedFrom`), with the additions for the nearest children of
@@ -1277,14 +1333,16 @@ let
   # receive.
   #
   # `crossChildLevel` is the full manifest of the level whose children
-  # this configuration may read (`unsafeCrossChildReferences`), null
-  # where none set it for the class or the setting that wins is false.
-  # A setting through `forDirectChildren` beats one through
-  # `forNearestChildren`, which beats one through `forChildren`, and a
-  # false wins as a true does. A setting through `forNearestChildren`
-  # connects here whether or not it wins.
+  # this configuration may read (`unsafeCrossChildReferences`), taken
+  # from `crossChildLevels`, what the evaluation that finalized it gave
+  # it (`crossChildLevelsBeneath`), null where none set it for the
+  # class or the setting that wins is false. A setting through
+  # `forDirectChildren` beats one through `forNearestChildren`, which
+  # beats one through `forChildren`, and a false wins as a true does. A
+  # setting through `forNearestChildren` connects here whether or not
+  # it wins.
   connectNearest =
-    class: parent:
+    class: crossChildLevels: parent:
     let
       inherited = inheritedFrom parent;
       defaults = inherited.defaultModuleImports or { };
@@ -1298,14 +1356,13 @@ let
           direct = true;
         }
       ) ((directGiven.extraDefaultModuleImports or { }).${class} or [ ]);
-      directCross = crossLevelsSetBy directParent (directGiven.unsafeCrossChildReferences or { });
       crossLevel =
-        if directCross ? ${class} then
-          directCross.${class}
-        else if inherited.nearestCrossPending ? ${class} then
-          inherited.nearestCrossPending.${class}
+        if crossChildLevels.direct ? ${class} then
+          crossChildLevels.direct.${class}
+        else if crossChildLevels.nearest ? ${class} then
+          crossChildLevels.nearest.${class}
         else
-          inherited.crossChildFrom.${class} or null;
+          crossChildLevels.from.${class} or null;
     in
     if class == null then
       inherited
@@ -1317,7 +1374,7 @@ let
           // {
             ${class} = (defaults.${class} or [ ]) ++ (inherited.nearestPending.${class} or [ ]) ++ direct;
           };
-        crossChildLevel = if crossLevel == null then null else crossLevel.crossChildFull;
+        crossChildLevel = crossLevel;
         crossChildLevelPath = if crossLevel == null then null else namePathOf crossLevel;
       };
 
@@ -1331,8 +1388,6 @@ let
     "childlessManifest"
     "children"
     "class"
-    "crossChildFrom"
-    "crossChildFull"
     "crossChildLevel"
     "crossChildLevelPath"
     "argsNeeded"
@@ -1344,7 +1399,6 @@ let
     "forDirectChildren"
     "forNearestChildren"
     "history"
-    "nearestCrossPending"
     "inputs"
     "name"
     "nearest"
@@ -1415,7 +1469,17 @@ let
   # Set through `forNearestChildren`, it applies to the nearest of
   # them. Set through `forDirectChildren`, it applies to those among
   # its direct children. The configurations it applies to get the
-  # full evaluation of this one as `crossChildLevel`.
+  # full evaluation of this one as `crossChildLevel`, beside the
+  # childless manifest every reader of the parent gets. No manifest
+  # holds the full evaluation for anyone else (`crossChildLevelsBeneath`).
+  #
+  # `evaluate` may name `crossChildFull` in its pattern. It then
+  # receives the full manifest of the configuration in both views,
+  # where the configuration sets `unsafeCrossChildReferences` for some
+  # class, and null elsewhere: the route by which a childless
+  # evaluation reads the children of the configuration, as a composite
+  # of the nixops4 integration reads its members. It is an argument of
+  # the call alone, so no manifest and no lib holds it.
   #
   # `evaluate` may also return `argsNeeded` and `discoverArgs`, for a
   # deferred configuration (`mkDeferredConfiguration`), which the
@@ -1498,7 +1562,9 @@ let
   #
   # The configuration holds its integration as `type`, which a reader
   # reads without finalizing it, and it is called as the function
-  # `{ name, parent }` through `__functor`.
+  # `{ name, parent }` through `__functor`. It carries the marker
+  # `configurationMarker`, so `finalizeChild` hands it
+  # `crossChildLevels` with its parent.
   mkConfigurationFor =
     final: args:
     let
@@ -1507,11 +1573,14 @@ let
     in
     builtins.seq configuration {
       inherit (args) type;
+      ${configurationMarker} = true;
       __functor = _self: configuration;
     };
 
   # The function `{ name, parent }` of a configuration
-  # (`mkConfigurationFor`).
+  # (`mkConfigurationFor`). The parent may carry `crossChildLevels`
+  # (`finalizeChild`, `deferChild`), which is removed from it here, so
+  # the manifest records the parent without it.
   configurationFor =
     final:
     {
@@ -1525,6 +1594,9 @@ let
     }:
     { name, parent }:
     let
+      crossChildLevels = parent.${crossChildLevelsKey} or noCrossChildLevels;
+      declaredUnder =
+        if parent ? ${crossChildLevelsKey} then builtins.removeAttrs parent [ crossChildLevelsKey ] else parent;
       owned = builtins.filter (
         field: record ? ${field} || builtins.elem field recordFromEvaluation
       ) configurationFields;
@@ -1543,7 +1615,7 @@ let
       # `name` beneath `parent`.
       baseUnder =
         parent:
-        connectNearest class parent
+        connectNearest class crossChildLevels parent
         // checkedRecord
         // {
           _type = "caisson-manifest";
@@ -1629,10 +1701,30 @@ let
           view =
             childless:
             let
-              evaluated = evaluate {
-                lib = final.caisson-core.withManifests { evalManifest = manifest; };
-                inherit manifest;
-              };
+              # The lib of the full evaluation finalizes the children
+              # with what this configuration gives them through
+              # `unsafeCrossChildReferences`. The childless evaluation
+              # finalizes none, so its lib, which its readers reach
+              # through its value, carries nothing.
+              evaluated = evaluate (
+                {
+                  lib = final.caisson-core.withEvaluation {
+                    evalManifest = manifest;
+                    crossChildLevels =
+                      if childless then
+                        noCrossChildLevels
+                      else
+                        crossChildLevelsBeneath crossChildLevels childlessManifest fullManifest;
+                  };
+                  inherit manifest;
+                }
+                // (
+                  if callableArgs evaluate ? crossChildFull then
+                    { crossChildFull = if crossChildSetBy evaluated then fullManifest else null; }
+                  else
+                    { }
+                )
+              );
               # The checked `forChildren.systems`. A refused list fails
               # the children of the full manifest, which the output
               # names of a caisson top read, so it fails every output
@@ -1670,19 +1762,6 @@ let
                       (evaluated.forDirectChildren or { }).unsafeCrossChildReferences or { };
                   };
                 }
-                // (
-                  # The full manifest, for the configurations beneath
-                  # that read it (`unsafeCrossChildReferences`), on the
-                  # childless manifest of a level that sets it for some
-                  # class. Elsewhere null, so a manifest refers to its
-                  # full evaluation only where a level asked for it.
-                  if childless then
-                    {
-                      crossChildFull = if crossChildSetBy evaluated then fullManifest else null;
-                    }
-                  else
-                    { }
-                )
                 // builtins.listToAttrs (
                   builtins.map (field: {
                     name = field;
@@ -1720,14 +1799,15 @@ let
       # The evaluations of a configuration evaluated at a system: for
       # every system in force where it is declared, the evaluation
       # beneath that system.
-      inForce = (inheritedFrom parent).systems or null;
+      inForce = (inheritedFrom declaredUnder).systems or null;
       systems = if inForce == null then [ ] else inForce;
       evaluations = builtins.listToAttrs (
         builtins.map (system: {
           name = system;
           value = evaluation (
             baseUnder (systemNode {
-              inherit parent system;
+              inherit system;
+              parent = declaredUnder;
               childless = true;
               children = { };
             })
@@ -1747,7 +1827,7 @@ let
       # one.
       once =
         let
-          base = baseUnder parent;
+          base = baseUnder declaredUnder;
           allowed = if base.systems or null == null then [ ] else base.systems;
           what = "the ${type} configuration${if name == null then "" else " `${name}`"}";
         in
@@ -3723,6 +3803,15 @@ let
         # runs on, so without this the walk would be repeated for every
         # evaluation. The stages that compose the same overlays share one
         # walk.
+        #
+        # The lib a module evaluation runs on is rebuilt with
+        # `caisson-core.withEvaluation`, which fills in `evalManifest`
+        # and binds `finalizeChild` and `deferChild` to
+        # `crossChildLevels`, what the evaluation gives the
+        # configurations it finalizes through
+        # `unsafeCrossChildReferences` (`crossChildLevelsBeneath`). The
+        # binding is held in the closures of those two functions, and
+        # no attribute of the lib holds it. `withManifests` keeps it.
         stage =
           {
             composed,
@@ -3730,19 +3819,24 @@ let
             extra,
           }:
           let
-            build =
-              filled:
+            buildWith =
+              crossChildLevels: filled:
               composed.appendKeyless [
                 (manifestOverlay manifest (
                   extra
                   // filled
                   // {
-                    withManifests = more: (build (filled // checkedManifests more)).lib;
+                    withManifests = more: (buildWith crossChildLevels (filled // checkedManifests more)).lib;
+                    withEvaluation =
+                      { evalManifest, crossChildLevels }:
+                      (buildWith crossChildLevels (filled // checkedManifests { inherit evalManifest; })).lib;
+                    finalizeChild = finalizeChildWith crossChildLevels;
+                    deferChild = deferChildWith crossChildLevels;
                   }
                 ))
               ];
           in
-          build;
+          buildWith noCrossChildLevels;
 
         coreComposition = stage {
           composed = composeRegistered { } (builtins.map (name: forcedLibOverlays.${name}) coreNames);

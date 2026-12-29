@@ -4369,6 +4369,109 @@ let
           }
         ];
 
+    # Only the configurations of a class `unsafeCrossChildReferences`
+    # names get the full evaluation of the level. A configuration of
+    # another class finds it on no manifest it can read: not on its
+    # parent, its ancestors or itself. The lib of a childless
+    # evaluation, which a reader of the parent reaches through its
+    # value, finalizes children with nothing.
+    lifecycleCrossChildFullOnlyForTheNamedClasses =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        hidden = [
+          "crossChildFull"
+          "crossChildFrom"
+          "nearestCrossPending"
+          "_crossChildLevels"
+        ];
+        holdsNone = manifest: builtins.all (field: !(manifest ? ${field})) hidden;
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.unsafeCrossChildReferences.leaf = true;
+            children.group.mid = classed "group" "group" lib (lib: {
+              forNearestChildren.unsafeCrossChildReferences.leaf = true;
+              forDirectChildren.unsafeCrossChildReferences.leaf = true;
+              children.stub.other = classed "stub" "stub" lib (_lib: { });
+              children.leaf.named = classed "leaf" "leaf" lib (_lib: { });
+            });
+          })
+        );
+        mid = top.children.group.mid;
+        other = mid.children.stub.other;
+        named = mid.children.leaf.named;
+        forged =
+          other.parent.value.seenLib.caisson-core.finalizeChild
+            {
+              name = "forged";
+              inherit (other) parent;
+            }
+            {
+              _caissonConfiguration = true;
+              __functor =
+                _self:
+                { name, parent }:
+                {
+                  _type = "caisson-manifest";
+                  levels = parent._crossChildLevels or null;
+                };
+            };
+      in
+      other.crossChildLevel == null
+      && builtins.all holdsNone ([ other ] ++ other.ancestors)
+      && builtins.all holdsNone ([ named ] ++ named.ancestors)
+      && forged.levels == {
+        from = { };
+        nearest = { };
+        direct = { };
+      }
+      && named.crossChildLevel.name == "mid"
+      && !named.crossChildLevel.childless;
+
+    # An `evaluate` that names `crossChildFull` receives the full
+    # manifest of the configuration it evaluates, in the childless
+    # view too, where the configuration sets
+    # `unsafeCrossChildReferences` for some class; null elsewhere.
+    lifecycleEvaluateReceivesCrossChildFull =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        reader =
+          setting:
+          composed.caisson-core.mkConfiguration {
+            type = "reader";
+            class = "reader";
+            evaluate =
+              {
+                lib,
+                manifest,
+                crossChildFull,
+              }:
+              let
+                base = stubEvaluate (lib: {
+                  forDirectChildren.unsafeCrossChildReferences.stub = setting;
+                  children.stub.member = stubIntegrationWith { class = "stub"; } "stub" lib (_lib: { });
+                }) { inherit lib manifest; };
+              in
+              base
+              // {
+                value = base.value // {
+                  members = if crossChildFull == null then null else builtins.attrNames crossChildFull.children.stub;
+                };
+              };
+          };
+        on = composed.caisson-core.finalizeTop (reader true);
+        off = composed.caisson-core.finalizeTop (reader false);
+      in
+      on.childlessManifest.value.members == [ "member" ]
+      && on.value.members == [ "member" ]
+      && off.childlessManifest.value.members == null;
+
     # `elide` keeps, of each path, its last segment and the segments
     # where paths that end in the same name fork. A name that is alone
     # stays bare whatever sits above it, so a system above a
