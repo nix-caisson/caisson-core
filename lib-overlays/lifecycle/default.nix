@@ -792,7 +792,9 @@ let
   crossChildLevelsKey = "_crossChildLevels";
 
   # The attribute that marks a configuration `mkConfiguration` made,
-  # which `finalizeChild` and `deferChild` hand `crossChildLevels`.
+  # which `finalizeChild` hands `crossChildLevels`. `deferChild` hands
+  # them to every deferred configuration, which is marked by its
+  # `_type`.
   configurationMarker = "_caissonConfiguration";
 
   # `parent` carrying `crossChildLevels` into a configuration. Nothing
@@ -2300,7 +2302,7 @@ let
       # package, each copied to a separate store path.
       sourceDirs ? null,
       # `lib: { <name> = <package config evaluation>; }`, given the
-      # bootstrap lib: the package configs this tree declares, by config
+      # registered lib: the package configs this tree declares, by config
       # name, each the evaluation an integration's constructor returns.
       # Nothing here interprets them; they are recorded in the full
       # manifest's `pkgSets`.

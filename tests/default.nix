@@ -4482,6 +4482,33 @@ let
       && !(mid.children.plain.unclassed ? crossChildLevel)
       && !(mid.children.plain.unclassed ? crossChildLevelPath);
 
+    # A child declared as a plain function of `{ name, parent }` gets no
+    # levels, even when the configuration it builds is of a class that
+    # `unsafeCrossChildReferences` names: the levels go only to what
+    # `mkConfiguration` returns, so the code of a plain function cannot
+    # read them.
+    lifecycleCrossChildNoneForAPlainFunctionChild =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.unsafeCrossChildReferences.stub = true;
+            children.stub.typed = classed "stub" "stub" lib (_lib: { });
+            children.stub.plain =
+              { name, parent }: classed "stub" "stub" lib (_lib: { }) { inherit name parent; };
+          })
+        );
+        plain = top.children.stub.plain;
+      in
+      plain.type == "stub"
+      && plain.crossChildLevel == null
+      && plain.crossChildLevelPath == null
+      && top.children.stub.typed.crossChildLevelPath == [ ];
+
     # An `evaluate` that names `crossChildFull` receives the full
     # manifest of the configuration it evaluates, in the childless
     # view too, where the configuration sets
