@@ -769,7 +769,9 @@ let
   crossChildLevelsKey = "_crossChildLevels";
 
   # The attribute that marks a configuration `mkConfiguration` made,
-  # which `finalizeChild` and `deferChild` hand `crossChildLevels`.
+  # which `finalizeChild` hands `crossChildLevels`. `deferChild` hands
+  # them to every deferred configuration, which is marked by its
+  # `_type`.
   configurationMarker = "_caissonConfiguration";
 
   # `parent` carrying `crossChildLevels` into a configuration. Nothing

@@ -996,10 +996,12 @@ children.
   `finalizeChild` and `deferChild`, which hand it to the configurations
   they finalize, and `mkConfiguration` takes it off the parent it
   records. The lib of a childless evaluation carries none.
-- Only a configuration that `mkConfiguration` returns gets it, as the
-  levels go only to such a configuration. A child declared as a plain
-  function of `{ name, parent }` receives a parent without the levels,
-  so a configuration it builds and calls with that parent reads null
+- Only a configuration that `mkConfiguration` or
+  `mkDeferredConfiguration` returns gets it, as `finalizeChild` and
+  `deferChild` hand the levels only to such a configuration. A child
+  declared as a plain function of `{ name, parent }` receives a parent
+  without the levels, so a configuration it builds and calls with that
+  parent reads null
   as `crossChildLevel` and `crossChildLevelPath`, even when its class
   is one the setting names. This keeps the levels, which hold the full
   evaluations for every class the setting names, out of code that is
