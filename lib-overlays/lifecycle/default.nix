@@ -2257,7 +2257,7 @@ let
       # package, each copied to a separate store path.
       sourceDirs ? null,
       # `lib: { <name> = <package config evaluation>; }`, given the
-      # bootstrap lib: the package configs this tree declares, by config
+      # registered lib: the package configs this tree declares, by config
       # name, each the evaluation an integration's constructor returns.
       # Nothing here interprets them; they are recorded in the full
       # manifest's `pkgSets`.
