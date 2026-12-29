@@ -1009,6 +1009,11 @@ children.
   reads null as `lib.caisson-core.evalManifest.crossChildLevel`, so
   what its children read of its value through `parent` is built
   without the full evaluation.
+- An integration that passes the evaluated value of a configuration
+  to other configurations passes what that value holds. The value of
+  a full evaluation holds the lib of that evaluation, whose
+  `evalManifest` holds its `crossChildLevel`, so a reader of that
+  value can read the full evaluation of the level.
 - An `evaluate` that names `crossChildFull` in its pattern receives
   the full manifest of the configuration it evaluates, in both views,
   where the configuration sets the option for some class, and null
