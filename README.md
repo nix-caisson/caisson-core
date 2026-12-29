@@ -479,7 +479,7 @@ integrations call.
 
 ### The composed library
 
-The composed library carries these names under `caisson-core`:
+The composed library holds these names under `caisson-core`:
 
 | Group | Names |
 | --- | --- |
@@ -537,18 +537,19 @@ first argument list:
 
 `closure-lib` is the composed library from the composition that
 registered the file, bound lazily. So the functions in an overlay,
-and a module, reach that composition's registry under
+and a module, read that composition's registry from
 `caisson-core.libManifest.modules.<class>` wherever they are later
-composed or evaluated. Its dependencies are in the same manifest, at
+composed or evaluated. That composition's dependencies are in the
+same manifest, under
 `closure-lib.caisson-core.libManifest.dependencies`.
 
 ### Composing caisson-core
 
 caisson-core composes itself. `lib/default.nix` holds the primitive,
-`compose`, and composes the overlays under `lib-overlays/<name>/default.nix` (`compose`,
-`resolve`, `lifecycle`, `readers`, `lists`, `attrsets`, `strings`,
-`functions`) over the empty
-seed into the `caisson-core` namespace.
+`compose`. It composes the overlays under
+`lib-overlays/<name>/default.nix` (`compose`, `resolve`, `lifecycle`,
+`readers`, `lists`, `attrsets`, `strings`, and `functions`) over the
+empty seed into the `caisson-core` namespace.
 
 `mkLib` composes the same entries into every library it builds,
 keyed `caisson-core/<name>`. So `import caisson-core` and
@@ -901,10 +902,10 @@ where it is declared:
 
 ### `forChildren`
 
-An evaluation gives its descendants settings through `forChildren`.
-`evaluate` may return it beside `value`, `outputs` and
-`children`. It is read from the childless evaluation and recorded on
-the manifest as `forChildren`.
+Through `forChildren`, an evaluation gives settings to its
+descendants. `evaluate` may return `forChildren` beside `value`,
+`outputs`, and `children`. It is read from the childless evaluation
+and recorded on the manifest as `forChildren`.
 
 | Field | What it gives the descendants |
 | --- | --- |
@@ -934,16 +935,17 @@ How they are inherited:
 
 ### `forNearestChildren`
 
-An evaluation gives the nearest configurations of a class beneath it
-settings through `forNearestChildren`. An integration passes `class`, the module class its evaluations use,
-to `mkConfiguration`. It is recorded on the manifest as `class`, null
-when the integration passes none. `evaluate` may then also return
-`forNearestChildren`, with one field, `extraDefaultModuleImports`,
-shaped like `forChildren.extraDefaultModuleImports`. It is read from
-the childless evaluation and recorded on the manifest as
+Through `forNearestChildren`, an evaluation gives settings to the
+nearest configurations of a class beneath it. An integration passes
+`class`, the module class its evaluations use, to `mkConfiguration`.
+It is recorded on the manifest as `class`, null when the integration
+passes none. `evaluate` may then also return `forNearestChildren`,
+with one field, `extraDefaultModuleImports`, shaped like
+`forChildren.extraDefaultModuleImports`. It is read from the
+childless evaluation and recorded on the manifest as
 `forNearestChildren`.
 
-An addition for class C reaches the nearest configurations of class C
+An addition for class C goes to the nearest configurations of class C
 beneath the evaluation:
 
 - It passes through configurations of other classes, configurations
@@ -969,13 +971,13 @@ does not get the module.
 
 ### `forDirectChildren`
 
-An evaluation gives its direct children settings through
-`forDirectChildren`. `evaluate` may also return `forDirectChildren`, with the per-class
-field `extraDefaultModuleImports` of the same shape. It is read from
-the childless evaluation and recorded on the manifest as
-`forDirectChildren`.
+Through `forDirectChildren`, an evaluation gives settings to its
+direct children. `evaluate` may also return `forDirectChildren`, with
+the per-class field `extraDefaultModuleImports` of the same shape. It
+is read from the childless evaluation and recorded on the manifest
+as `forDirectChildren`.
 
-- An addition for class C reaches the configurations of class C
+- An addition for class C goes to the configurations of class C
   declared directly beneath the evaluation, a configuration evaluated
   per system included, since a system is no level of its own.
 - It is placed in `defaultModuleImports.C` after the inherited
@@ -989,15 +991,16 @@ the childless evaluation and recorded on the manifest as
 
 Each of the three containers may also hold
 `unsafeCrossChildReferences`, by class a boolean. A configuration of
-class C that a setting for C reaches reads the full evaluation of the
-level that set it, with its children, as `crossChildLevel` on its
-full manifest, and the name path to that level as `crossChildLevelPath`.
-Its childless manifest and every other manifest of a configuration
-with a class hold null in both. A configuration with no class has
-neither field. Each container reaches as it does for
-additions: `forChildren` every configuration of the class beneath,
-`forNearestChildren` the nearest ones, `forDirectChildren` the direct
-children.
+class C that a setting for C applies to reads the full evaluation of
+the level that set it, with its children, as `crossChildLevel` on its
+full manifest. It reads the name path to that level as
+`crossChildLevelPath`. Its childless manifest and every other
+manifest of a configuration with a class hold null in both. A
+configuration with no class has neither field. Each container applies
+the setting to the same configurations as its additions.
+`forChildren` applies it to every configuration of the class beneath
+the level, `forNearestChildren` to the nearest ones, and
+`forDirectChildren` to the direct children.
 
 - The view ends at the level that set it: the configuration reaches
   the level's children of every integration and the configurations
