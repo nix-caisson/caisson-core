@@ -1297,8 +1297,9 @@ let
   # system is no level, so the configurations at the system receive
   # these as they are. They travel through the `finalizeChild` and
   # `deferChild` of the lib of the full evaluation (`withEvaluation`),
-  # and no manifest holds them, so a configuration reads the full
-  # evaluation of a level only as its `crossChildLevel`.
+  # and no manifest holds them. A configuration reads the full
+  # evaluation of a level only as its `crossChildLevel`, which its
+  # full manifest alone holds (`configurationFor`).
   crossChildLevelsBeneath =
     crossChildLevels: childless: full:
     let
@@ -1469,9 +1470,13 @@ let
   # Set through `forNearestChildren`, it applies to the nearest of
   # them. Set through `forDirectChildren`, it applies to those among
   # its direct children. The configurations it applies to get the
-  # full evaluation of this one as `crossChildLevel`, beside the
-  # childless manifest every reader of the parent gets. No manifest
-  # holds the full evaluation for anyone else (`crossChildLevelsBeneath`).
+  # full evaluation of this one as `crossChildLevel` on their full
+  # manifests, beside the childless manifest every reader of the
+  # parent gets. Their childless manifests, which their children
+  # receive as `parent` and their descendants find among their
+  # ancestors, hold null there, so a configuration of another class
+  # reads the full evaluation on no manifest of an ancestor. A
+  # classless configuration has no `crossChildLevel` field.
   #
   # `evaluate` may name `crossChildFull` in its pattern. It then
   # receives the full manifest of the configuration in both views,
@@ -1788,7 +1793,22 @@ let
                     else
                       historyWithChildren childlessManifest.history children;
                 }
-                // (if childless then { } else { inherit childlessManifest; });
+                // (if childless then { } else { inherit childlessManifest; })
+                # The childless manifest is the parent of the children,
+                # their ancestors hold it, and its lib is what its
+                # readers reach through its value. It holds null as
+                # `crossChildLevel` and `crossChildLevelPath`, so only
+                # the full evaluation of a configuration reads the
+                # level that `unsafeCrossChildReferences` gives it.
+                // (
+                  if childless && base ? crossChildLevel then
+                    {
+                      crossChildLevel = null;
+                      crossChildLevelPath = null;
+                    }
+                  else
+                    { }
+                );
             in
             manifest;
           childlessManifest = view true;
