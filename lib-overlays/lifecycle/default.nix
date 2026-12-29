@@ -2210,7 +2210,7 @@ let
                   builtins.throw ''
                     mkLib expects the `outPath` of `root` to be the location of the tree
                     being built, a path or a string, but got null. A root reader gives the
-                    `outPath` of the tree it reads (`lib.caisson.roots.flake self ./.` in a
+                    `outPath` of the tree it reads (`lib.caisson.roots.flake inputs ./.` in a
                     flake, `lib.caisson.roots.git ./.` in a git working tree).
                   ''
                 else
@@ -2233,7 +2233,7 @@ let
         rawConventions = resolvedArgs.conventions or null;
         conventionArgs =
           let
-            rootReaders = "`lib.caisson.roots.flake self ./.` in a flake, `lib.caisson.roots.git ./.` in a git working tree";
+            rootReaders = "`lib.caisson.roots.flake inputs ./.` in a flake, `lib.caisson.roots.git ./.` in a git working tree";
             result = rawConventions root.path;
           in
           if rawConventions == null then
