@@ -591,12 +591,12 @@ let
   # the lib manifest `manifest` records: `<project>/<name>` for each
   # project the manifest lists in `projects`, in the order of their
   # names, then `name`, the entry the composition registers. A key
-  # with more than one `/`, as `<project>/<other>/<name>` for an entry
-  # a listed project re-exports from a project it lists, is not among
-  # them. This is the rule by which the entries named `core` and
-  # `default` carry meaning in every registry: the lib overlays here,
-  # and the modules and package overlays of the layer that evaluates
-  # them.
+  # with more than one `/` is not among them, such as
+  # `<project>/<other>/<name>` for an entry that a listed project
+  # re-exports from a project it lists. By this rule the entries named
+  # `core` and `default` carry meaning in every registry: the lib
+  # overlays here, and the modules and package overlays of the layer
+  # that evaluates modules and builds package sets.
   namedKeys =
     manifest: name:
     builtins.map (project: "${project}/${name}") (builtins.attrNames (manifest.projects or { }))

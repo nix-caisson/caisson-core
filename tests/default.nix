@@ -6413,10 +6413,10 @@ let
 
     # `namedKeys` gives the keys that name an entry: the entry of each
     # listed project, in the order of the project names, then the
-    # composition's entry. A manifest that lists no project gives the
-    # bare name. The keys are those the default selection of lib
-    # overlays reads, so an entry that a listed project re-exports from
-    # a project it lists is not selected.
+    # composition's entry. For a manifest that lists no project, it
+    # gives the bare name. The default selection of lib overlays reads
+    # these keys, so an entry that a listed project re-exports from a
+    # project it lists is not selected.
     lifecycleNamedKeys =
       let
         entry = label: {
