@@ -344,9 +344,13 @@ handed:
   attribute set of modules by name. `libOverlays` and `pkgOverlays`
   return an attribute set of entries by name, each an attribute set
   with `overlay`, which is what the entry constructors return. A
-  return value of another shape is refused, and the refusal names the
-  argument. A registry key or an entry of another shape is refused
-  where it is read, and the refusal names it and the argument.
+  return value of another shape is refused where the registry is
+  first read, and the refusal names the argument. Every composition
+  reads the lib overlay registry, so a `libOverlays` return value of
+  another shape fails any use of the library. A registry key of
+  `modules` or `configs`, or an entry of `libOverlays` or
+  `pkgOverlays`, of another shape is refused where it is read, and the
+  refusal names it and the argument.
 
 `defaultDirs path` gives the registrations in the table, for the
 directories under `path`, as an attribute set with the names
@@ -484,6 +488,7 @@ Under `caisson-core`:
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
+| Rebuilding a stage | `withManifests`, `withEvaluation`, in a library `mkLib` builds (see Phase manifests) |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
 | Ecosystem sources | `ecosystemSrc`, `selectedSourceName` |
