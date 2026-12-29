@@ -117,9 +117,9 @@ refuses "a kind of eval data directories given as a path is refused, with its na
   "the kind \`ssh-keys\` is a path." \
   "\`ssh-keys.<name> = lib.caisson-core.mkEvalDataDir ./dir;\`."
 
-# A module, configuration, or overlay registry whose function returns
-# another shape: the refusal names the argument, and the registry key
-# or the entry.
+# When the function of a module, configuration, or overlay registry
+# returns another shape, the refusal names the argument, and the
+# registry key or the entry.
 for case in modules:class configs:integration; do
   argument="${case%%:*}"
   group="${case#*:}"
@@ -160,22 +160,22 @@ refuses "a package overlay given as an attribute set without overlay is refused,
   "\`x\` is an attribute set without \`overlay\`." \
   "\`x = lib.caisson-core.mkPkgOverlay ./x;\`."
 
-# A name where an entry goes: the selection of `mkLib` names it among
-# what the composition registers, and `mkExtendedLib`, which no
-# registry backs, takes no name.
+# A name given where an entry goes is refused. The refusal for a name
+# in the selection of `mkLib` lists what the composition registers.
+# `mkExtendedLib` has no registry, so it takes no name.
 refuses "a name the selection gives that nothing registers is refused, with what is registered" \
   "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ \"absent\" ]; }).caisson-core.libManifest.entries" \
   "caisson-core: the selection names \`absent\`, and this composition registers no lib overlay" \
   "It registers: caisson-core/attrsets,"
 
-refuses "a name given to mkExtendedLib is refused, since no registry backs it" \
+refuses "a name given to mkExtendedLib is refused, since it has no registry" \
   "lib.caisson-core.mkExtendedLib [ \"absent\" ]" \
-  "caisson-core: the selection names \`absent\`, and no registry backs this composition, so" \
+  "caisson-core: the selection names \`absent\`, and this composition has no registry, so" \
   "a name stands for no entry. Give the entry, such as \`mkLibOverlay\` returns."
 
 refuses "a name a lib overlay given to mkExtendedLib imports is refused, with the importer" \
   "lib.caisson-core.mkExtendedLib [ { key = \"k\"; overlay = _: _: { }; imports = [ \"absent\" ]; } ]" \
-  "caisson-core: the lib overlay \`k\` imports \`absent\`, and no registry backs this composition"
+  "caisson-core: the lib overlay \`k\` imports \`absent\`, and this composition has no registry"
 
 refuses "a kind of eval data directories a project contributes as a path is refused, with the project, the registry, and the kind" \
   "((import ./.).mkLib { dependencies = { }; projects = _: { dep.evalDataDirs.ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }; }).caisson-core.libManifest.evalDataDirs" \

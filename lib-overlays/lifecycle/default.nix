@@ -199,16 +199,17 @@ let
     }:
     let
       isKeyed = overlay: (overlay.key or null) != null;
-      # The entry an element of a selection or of an import list
-      # stands for. `naming` says where a name was given, as the
-      # message for a name nothing registers states it.
+      # Resolves an element of a selection or of an import list to
+      # the entry it stands for. `naming` says where a name was
+      # given. The message for a name that nothing registers begins
+      # with it.
       resolved =
         naming: raw:
         if builtins.isString raw then
           registry.${raw} or (builtins.throw (
             if registry == { } then
               ''
-                caisson-core: ${naming} `${raw}`, and no registry backs this composition, so
+                caisson-core: ${naming} `${raw}`, and this composition has no registry, so
                 a name stands for no entry. Give the entry, such as `mkLibOverlay` returns.
               ''
             else
@@ -3321,12 +3322,13 @@ let
             )
           );
 
-        # The registrations that the `modules` or `configs` function
-        # returned, checked to be an attribute set keyed by registry
-        # key, each an attribute set. `argument` names the argument in
-        # the messages, `what` names its entries, and `group` names its
-        # registry keys: the class of a module, the integration of a
-        # configuration. A registry key is checked when it is read.
+        # Returns the registrations that the `modules` or `configs`
+        # function returned, after checking that they are an attribute
+        # set keyed by registry key, each an attribute set. `argument`
+        # names the argument in the messages, and `what` names its
+        # entries. `group` names its registry keys, which are the class
+        # of a module or the integration of a configuration. A registry
+        # key is checked when it is read.
         checkedByRegistryKey =
           argument: what: group: registered:
           if builtins.isAttrs registered then
@@ -3349,13 +3351,13 @@ let
               returned a ${builtins.typeOf registered}.
             '';
 
-        # The registrations that the `libOverlays` or `pkgOverlays`
-        # function returned, checked to be an attribute set of entries
-        # by name. An entry is an attribute set with `overlay`, which
-        # is how the composition recognizes one. `what` names the kind
-        # of overlay, and `constructor` is the entry constructor of the
-        # registry, which the messages suggest. An entry is checked
-        # when it is read.
+        # Returns the registrations that the `libOverlays` or
+        # `pkgOverlays` function returned, after checking that they are
+        # an attribute set of entries by name. An entry is an attribute
+        # set with `overlay`, which is how the composition recognizes
+        # one. `what` names the kind of overlay, and `constructor` is
+        # the entry constructor of the registry, which the messages
+        # suggest. An entry is checked when it is read.
         checkedOverlays =
           argument: what: constructor: registered:
           if builtins.isAttrs registered then

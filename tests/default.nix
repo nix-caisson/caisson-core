@@ -5970,9 +5970,9 @@ let
       && builtins.attrNames r.lib.caisson-core == builtins.attrNames core;
 
     # `mkExtendedLib` composes lib overlay entries over the empty seed
-    # and returns the library: an entry after the entries it imports,
-    # a keyed entry that two imports share applied once, and a name
-    # refused, since no registry backs the composition.
+    # and returns the library. It applies an entry after the entries
+    # it imports, and a keyed entry that two imports share once. It
+    # refuses a name, since the composition has no registry.
     lifecycleMkExtendedLibComposesEntries =
       let
         counted = entry "test.counted" [ ] (

@@ -344,13 +344,13 @@ handed:
   attribute set of modules by name. `libOverlays` and `pkgOverlays`
   return an attribute set of entries by name, each an attribute set
   with `overlay`, which is what the entry constructors return. A
-  return value of another shape is refused where the registry is
-  first read, and the refusal names the argument. Every composition
-  reads the lib overlay registry, so a `libOverlays` return value of
-  another shape fails any use of the library. A registry key of
-  `modules` or `configs`, or an entry of `libOverlays` or
-  `pkgOverlays`, of another shape is refused where it is read, and the
-  refusal names it and the argument.
+  return value of another shape is refused when the registry is first
+  read, and the refusal names the argument. Every composition reads
+  the lib overlay registry, so a `libOverlays` return value of another
+  shape fails any use of the library. A registry key of `modules` or
+  `configs`, or an entry of `libOverlays` or `pkgOverlays`, is refused
+  when it is read if it has another shape. The refusal names the key
+  or the entry, and the argument.
 
 `defaultDirs path` gives the registrations in the table, for the
 directories under `path`, as an attribute set with the names
@@ -488,7 +488,7 @@ Under `caisson-core`:
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
-| Rebuilding a stage | `withManifests`, `withEvaluation`, in a library `mkLib` builds (see Phase manifests) |
+| Rebuilding a stage | `withManifests`, `withEvaluation`, in a library that `mkLib` builds (see Phase manifests) |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
 | Ecosystem sources | `ecosystemSrc`, `selectedSourceName` |
@@ -510,12 +510,12 @@ The registries are in the manifest and nowhere else in the library:
 and a package set selects from `libManifest.pkgOverlays`.
 
 `mkExtendedLib overlays` composes the list `overlays` of lib overlay
-entries over the empty seed and returns the library. An entry is an
+entries over the empty seed and returns the library. The library
+holds only what the entries add. An entry is an
 `{ key ? null, imports ? [ ], overlay }` attribute set, such as
 `mkLibOverlay` returns. Each entry is applied after the entries it
-imports, and each key once. No registry backs the composition, so a
-name given in place of an entry is refused, and the library holds
-only what the entries add.
+imports, and each key is applied once. The composition has no
+registry, so a name given in place of an entry is refused.
 
 `ecosystemSrc <name>` is the source the composition supplies for an
 ecosystem, by exact name: the source its `defaultEcosystemSrc`
