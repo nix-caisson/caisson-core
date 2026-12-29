@@ -5992,10 +5992,12 @@ let
       && recorded.caisson.upgrade.args == { }
       && recorded.caisson.upgrade.position.file == here.file
       && recorded.caisson.upgrade.position.line < here.line
+      && recorded.caisson.upgrade.position.project == null
       &&
         builtins.attrNames recorded.caisson.upgrade.position == [
           "file"
           "line"
+          "project"
         ]
       && recorded.colmena.upgrade.updater == "tag"
       &&
@@ -6019,7 +6021,8 @@ let
       && recorded.handWired == handWired;
 
     # The position of an entry in the Nix store is written relative to
-    # the source it lies in, and an entry with no position (built by a
+    # the source it lies in, with the project of the root where the
+    # root holds the file, and an entry with no position (built by a
     # function) takes the position of the `upgrades` attribute.
     lifecycleUpgradesPositionInSourceAndFallback =
       let
@@ -6031,7 +6034,15 @@ let
           outPath = ./fixtures/pins-plain-dir;
           pin.system = "flake";
         };
-        fromStore = core.mkLib (builtins.import "${source}/default.nix" { dependencies.probe = tree; });
+        args = builtins.import "${source}/default.nix" { dependencies.probe = tree; };
+        fromStore = core.mkLib args;
+        named = core.mkLib (
+          args
+          // {
+            name = "probe-top";
+            root = rootAt source;
+          }
+        );
         computed = core.mkLib {
           dependencies.probe = tree;
           upgrades = builtins.listToAttrs [
@@ -6045,9 +6056,16 @@ let
         here = builtins.unsafeGetAttrPos "upgrades" { upgrades = null; };
       in
       fromStore.caisson-core.libManifest.dependencies.probe.upgrade.position == {
+        project = null;
         file = "default.nix";
         line = 9;
       }
+      &&
+        named.caisson-core.libManifest.dependencies.probe.upgrade.position == {
+          project = "probe-top";
+          file = "default.nix";
+          line = 9;
+        }
       && computedPosition.file == here.file
       && computedPosition.line < here.line;
 
@@ -6117,6 +6135,61 @@ let
       ]
       && throws followed.dependencies.following.upgrade
       && (libWith null).caisson-core.libManifest.dependencies.following.upgrade.updater == "tag";
+
+    # `projectOfFile` names the project whose source holds a file: the
+    # root by its `path` and the name of the manifest, a listed project
+    # by the name its manifest declares or the name it is listed under,
+    # at any depth, and a dependency by its name. The longest directory
+    # decides, a listed project comes before a dependency of the same
+    # source, and the `outPath` of a root with a `path` is not read.
+    lifecycleProjectOfFile =
+      let
+        projectOf = core.projectOfFile {
+          name = "top";
+          root = {
+            path = "/top";
+            outPath = throw "root read";
+          };
+          projects = {
+            listed = {
+              _type = "caisson-manifest";
+              name = "declared";
+              root = {
+                path = null;
+                outPath = "/store/declared";
+              };
+              projects.unnamed.outPath = "/store/declared/unnamed";
+            };
+            plain.outPath = "/store/plain";
+          };
+          dependencies = {
+            nixpkgs.outPath = "/store/nixpkgs";
+            bare = "/store/bare";
+            same.outPath = "/store/plain";
+            inside.outPath = "/top/inside";
+          };
+        };
+      in
+      projectOf "/top/flake.nix" == "top"
+      && projectOf "/top" == "top"
+      && projectOf "/top/inside/default.nix" == "inside"
+      && projectOf "/store/declared/a.nix" == "declared"
+      && projectOf "/store/declared/unnamed/b.nix" == "unnamed"
+      && projectOf "/store/plain/c.nix" == "plain"
+      && projectOf "/store/nixpkgs/lib/default.nix" == "nixpkgs"
+      && projectOf "/store/bare/x.nix" == "bare"
+      && projectOf "/topx/flake.nix" == null
+      && projectOf "/elsewhere/flake.nix" == null
+      && core.projectOfFile {
+        name = "top";
+        root = null;
+      } "/top/flake.nix" == null
+      && core.projectOfFile {
+        root = {
+          path = "/top";
+          outPath = "/top";
+        };
+      } "/top/flake.nix" == null;
 
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an

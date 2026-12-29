@@ -579,6 +579,105 @@ let
     in
     if found == [ ] then null else builtins.head found;
 
+  # The project whose source holds `file`, as the lib manifest
+  # `manifest` knows the sources, or null where none holds it. The
+  # project is named as the module keys and the history name it:
+  #
+  # - the tree of the manifest, under the directory of its `root`, is
+  #   the project `name`, null where the manifest declares no name;
+  # - a project the manifest lists in `projects`, under the `root` of
+  #   its manifest or its `outPath`, is the name its manifest declares,
+  #   or the name it is listed under where it declares none, and so is
+  #   each project a listed project lists, at any depth;
+  # - a dependency of the manifest, under its `outPath`, is the name of
+  #   the dependency.
+  #
+  # The source with the longest directory that holds the file names
+  # it, and of two with the same directory the first in that order. The
+  # directory of the root is its `path`, and its `outPath` where the
+  # `path` is null. Inside a flake's `outputs`, the `outPath` of a root
+  # comes from `self`, which needs the names of the outputs. Bound to a
+  # manifest, the function lists the sources once for every file it is
+  # given.
+  projectOfFile =
+    manifest:
+    let
+      directoryOf =
+        value:
+        if value == null then
+          null
+        else if builtins.isAttrs value then
+          if (value.outPath or null) == null then null else builtins.toString value.outPath
+        else
+          builtins.toString value;
+      root = manifest.root or null;
+      local =
+        if root == null then
+          [ ]
+        else
+          [
+            {
+              project = manifest.name or null;
+              directory =
+                if (root.path or null) != null then builtins.toString root.path else directoryOf root;
+            }
+          ];
+      listedIn =
+        projects:
+        builtins.concatMap (
+          listedAs:
+          let
+            project = projects.${listedAs};
+            listed = manifestOf project;
+            listedRoot = if listed == null then null else listed.root or null;
+            name = if listed != null && listed ? name then listed.name else listedAs;
+            directories = [
+              (
+                if listedRoot == null || (listedRoot.path or null) == null then
+                  null
+                else
+                  builtins.toString listedRoot.path
+              )
+              (directoryOf listedRoot)
+              (if builtins.isAttrs project then directoryOf project else null)
+            ];
+          in
+          builtins.map (directory: {
+            project = name;
+            inherit directory;
+          }) directories
+          ++ (if listed == null then [ ] else listedIn (listed.projects or { }))
+        ) (builtins.attrNames projects);
+      dependencies = manifest.dependencies or { };
+      sources = builtins.filter (source: source.directory != null) (
+        local
+        ++ listedIn (manifest.projects or { })
+        ++ builtins.map (name: {
+          project = name;
+          directory = directoryOf dependencies.${name};
+        }) (builtins.attrNames dependencies)
+      );
+    in
+    file:
+    let
+      string = builtins.toString file;
+      holds =
+        directory:
+        string == directory
+        || builtins.substring 0 (builtins.stringLength directory + 1) string == directory + "/";
+      best = builtins.foldl' (
+        found: source:
+        if
+          holds source.directory
+          && (found == null || builtins.stringLength source.directory > builtins.stringLength found.directory)
+        then
+          source
+        else
+          found
+      ) null sources;
+    in
+    if best == null then null else best.project;
+
   # Whether a value can be called: a function, or an attribute set
   # with `__functor`.
   isCallable = value: builtins.isFunction value || (builtins.isAttrs value && value ? __functor);
@@ -2298,6 +2397,14 @@ let
                 null
               else
                 {
+                  project = projectOfFile {
+                    inherit
+                      root
+                      name
+                      projects
+                      dependencies
+                      ;
+                  } position.file;
                   file = inSource position.file;
                   inherit (position) line;
                 };
@@ -3878,6 +3985,7 @@ in
         mkLib
         namePathOf
         pkgOverlaysFor
+        projectOfFile
         ;
       mkConfiguration = mkConfigurationFor final;
       finalizeTop = finalizeTopFor final;
