@@ -129,7 +129,7 @@ for case in modules:class configs:integration; do
     "keyed by $group and then name (\`{ <$group>.<name> = ./module.nix; }\`), but it" \
     "returned a list."
 
-  refuses "a $group of $argument given as a list is refused, with the argument and the $group" \
+  refuses "$argument whose $group nixos is a list is refused, with the argument and the $group" \
     "$(dataDirsWith "$argument" '{ nixos = [ ]; }')" \
     "mkLib expects each $group of \`$argument\` to be an attribute set of" \
     "the $group \`nixos\` is a list." \
