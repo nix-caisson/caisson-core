@@ -250,6 +250,20 @@ composition and for every project it lists in `projects` alike:
 - The entry named `default` (`default`, `<project>/default`) is the
   default selection.
 
+`<project>` is a project the composition lists. An entry that a listed
+project re-exports from a project it lists, such as
+`<project>/<other>/default`, is not named `default` in the
+composition. The listed project selects such an entry for itself, as
+its `default` or otherwise.
+
+`namedKeys manifest name` gives the keys that name the entry `name` in
+the composition that the lib manifest `manifest` records. They are
+`<project>/<name>` for each project in the manifest's `projects`, in
+the order of their names, then `name`. Each registry holds the ones
+registered in it. The layer that evaluates modules and builds package
+sets selects the modules and package overlays named `core` and
+`default` by the same rule.
+
 Any other entry composes when a selection names it or a composed
 entry imports it.
 
@@ -487,6 +501,7 @@ The composed library holds these names under `caisson-core`:
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
+| Registry names | `namedKeys` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
 | Rebuilding a stage | `withManifests`, `withEvaluation`, in a library that `mkLib` builds (see Phase manifests) |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
@@ -656,7 +671,9 @@ list of overlays a package set applies.
 The entries named `core` (`core`, `<project>/core`) compose in every
 package set, and the entries named `default` (`default`,
 `<project>/default`) are the default selection, as for lib overlays
-and modules. The layer that builds package sets applies both.
+and modules. `namedKeys` gives their keys, so an entry that a listed
+project re-exports, such as `<project>/<other>/default`, is not among
+them. The layer that builds package sets applies both.
 
 ### The manifest
 

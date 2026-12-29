@@ -587,6 +587,21 @@ let
     in
     if found == [ ] then null else builtins.head found;
 
+  # The registry keys that name the entry `name` in the composition
+  # the lib manifest `manifest` records: `<project>/<name>` for each
+  # project the manifest lists in `projects`, in the order of their
+  # names, then `name`, the entry the composition registers. A key
+  # with more than one `/` is not among them, such as
+  # `<project>/<other>/<name>` for an entry that a listed project
+  # re-exports from a project it lists. By this rule the entries named
+  # `core` and `default` carry meaning in every registry: the lib
+  # overlays here, and the modules and package overlays of the layer
+  # that evaluates modules and builds package sets.
+  namedKeys =
+    manifest: name:
+    builtins.map (project: "${project}/${name}") (builtins.attrNames (manifest.projects or { }))
+    ++ [ name ];
+
   # The project whose source holds `file`, as the lib manifest
   # `manifest` knows the sources, or null where none holds it. The
   # project is named as the module keys and the history name it:
@@ -3556,7 +3571,7 @@ let
         meaningfulNames =
           name:
           builtins.filter (registered: registeredLibOverlays ? ${registered}) (
-            builtins.map (project: "${project}/${name}") (builtins.attrNames projects) ++ [ name ]
+            namedKeys { inherit projects; } name
           );
         projectCoreNames = meaningfulNames "core";
         defaultNames = meaningfulNames "default";
@@ -4199,6 +4214,7 @@ in
         mkDeferredConfiguration
         mkExtendedLib
         mkLib
+        namedKeys
         namePathOf
         pkgOverlaysFor
         projectOfFile
