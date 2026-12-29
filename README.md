@@ -250,6 +250,17 @@ composition and for every project it lists in `projects` alike:
 - The entry named `default` (`default`, `<project>/default`) is the
   default selection.
 
+`<project>` is a project the composition lists. An entry that a listed
+project re-exports from a project it lists, such as
+`<project>/<other>/default`, is not named `default` here: the listed
+project selects it, as its `default` or otherwise, for itself.
+`namedKeys manifest name` gives the keys that name the entry `name` in
+the composition the lib manifest `manifest` records: `<project>/<name>`
+for each project in its `projects`, in the order of their names, then
+`name`. A registry holds those of them that are registered. The layer
+that evaluates modules and builds package sets selects their entries
+named `core` and `default` by the same rule.
+
 Any other entry composes when a selection names it or a composed
 entry imports it.
 
@@ -487,6 +498,7 @@ Under `caisson-core`:
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
+| Registry names | `namedKeys` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
 | Rebuilding a stage | `withManifests`, `withEvaluation`, in a library that `mkLib` builds (see Phase manifests) |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
@@ -655,7 +667,9 @@ list of overlays a package set applies.
 The entries named `core` (`core`, `<project>/core`) compose in every
 package set, and the entries named `default` (`default`,
 `<project>/default`) are the default selection, as for lib overlays
-and modules. The layer that builds package sets applies both.
+and modules: `namedKeys` gives the keys, so an entry a listed project
+re-exports, `<project>/<other>/default`, is not among them. The layer
+that builds package sets applies both.
 
 ### The manifest
 

@@ -6384,6 +6384,46 @@ let
         };
       } "/top/flake.nix" == null;
 
+    # `namedKeys` gives the keys that name an entry: the entry of each
+    # listed project, in the order of the project names, then the
+    # composition's entry. A manifest that lists no project gives the
+    # bare name. The keys are those the default selection of lib
+    # overlays reads, so an entry that a listed project re-exports from
+    # a project it lists is not selected.
+    lifecycleNamedKeys =
+      let
+        entry = label: {
+          imports = [ ];
+          overlay = _final: prev: { applied = (prev.applied or [ ]) ++ [ label ]; };
+        };
+        composed = core.mkLib {
+          dependencies = { };
+          name = "c";
+          projects = _: {
+            p.libOverlays = {
+              default = entry "p/default";
+              "u/default" = entry "p/u/default";
+            };
+          };
+        };
+      in
+      core.namedKeys {
+        projects = {
+          q = { };
+          p = { };
+        };
+      } "default" == [
+        "p/default"
+        "q/default"
+        "default"
+      ]
+      && core.namedKeys { } "core" == [ "core" ]
+      && composed.caisson-core.namedKeys composed.caisson-core.libManifest "default" == [
+        "p/default"
+        "default"
+      ]
+      && composed.applied == [ "p/default" ];
+
     # The refusals of `upgrades`, each surfacing as soon as the library
     # is used: not an attribute set, an entry naming no dependency, an
     # entry for a dependency without a `pin` (a bare path, or an
