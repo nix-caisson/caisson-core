@@ -339,6 +339,14 @@ handed:
   gives the empty set for it. In a flake, a directory git does not
   track is not in the flake source, so it registers nothing too.
 - A tree with another layout writes the registrations by hand.
+- `mkLib` checks what each registry function returns. `modules` and
+  `configs` return an attribute set keyed by registry key, each an
+  attribute set of modules by name. `libOverlays` and `pkgOverlays`
+  return an attribute set of entries by name, each an attribute set
+  with `overlay`, which is what the entry constructors return. A
+  return value of another shape is refused, and the refusal names the
+  argument. A registry key or an entry of another shape is refused
+  where it is read, and the refusal names it and the argument.
 
 `defaultDirs path` gives the registrations in the table, for the
 directories under `path`, as an attribute set with the names
@@ -471,14 +479,14 @@ Under `caisson-core`:
 
 | Group | Names |
 | --- | --- |
-| Composition | `mkLib`, `compose`, `resolve`, `importApply` |
+| Composition | `mkLib`, `mkExtendedLib`, `coreEntries`, `compose`, `resolve`, `importApply` |
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
-| Ecosystem sources | `ecosystemSrc` |
+| Ecosystem sources | `ecosystemSrc`, `selectedSourceName` |
 | Lists | `lists.unique`, `lists.zipListsWith`, `lists.init`, `lists.last` |
 | Attribute sets | `attrsets.genAttrs`, `attrsets.filterAttrs` |
 | Strings | `strings.hasInfix` |
@@ -495,6 +503,14 @@ The registries are in the manifest and nowhere else in the library:
 `libManifest.evalDataDirs`, and `libManifest.sourceDirs`. A
 `libOverlayImports` selection refers into `libManifest.libOverlays`,
 and a package set selects from `libManifest.pkgOverlays`.
+
+`mkExtendedLib overlays` composes the list `overlays` of lib overlay
+entries over the empty seed and returns the library. An entry is an
+`{ key ? null, imports ? [ ], overlay }` attribute set, such as
+`mkLibOverlay` returns. Each entry is applied after the entries it
+imports, and each key once. No registry backs the composition, so a
+name given in place of an entry is refused, and the library holds
+only what the entries add.
 
 `ecosystemSrc <name>` is the source the composition supplies for an
 ecosystem, by exact name: the source its `defaultEcosystemSrc`
