@@ -339,6 +339,18 @@ handed:
   gives the empty set for it. In a flake, a directory git does not
   track is not in the flake source, so it registers nothing too.
 - A tree with another layout writes the registrations by hand.
+- `mkLib` checks what each registry function returns. `modules` and
+  `configs` return an attribute set keyed by registry key, each an
+  attribute set of modules by name. `libOverlays` and `pkgOverlays`
+  return an attribute set of entries by name, each an attribute set
+  with `overlay`, which is what the entry constructors return. A
+  return value of another shape is refused when the registry is first
+  read, and the refusal names the argument. Every composition reads
+  the lib overlay registry, so a `libOverlays` return value of another
+  shape fails any use of the library. A registry key of `modules` or
+  `configs`, or an entry of `libOverlays` or `pkgOverlays`, is refused
+  when it is read if it has another shape. The refusal names the key
+  or the entry, and the argument.
 
 `defaultDirs path` gives the registrations in the table, for the
 directories under `path`, as an attribute set with the names
@@ -471,14 +483,15 @@ The composed library carries these names under `caisson-core`:
 
 | Group | Names |
 | --- | --- |
-| Composition | `mkLib`, `compose`, `resolve`, `importApply` |
+| Composition | `mkLib`, `mkExtendedLib`, `coreEntries`, `compose`, `resolve`, `importApply` |
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
 | Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
+| Rebuilding a stage | `withManifests`, `withEvaluation`, in a library that `mkLib` builds (see Phase manifests) |
 | Configurations | `mkConfiguration`, `finalizeChild`, `finalizeTop`, `elide`, `isManifest`, `isNoEvaluations` |
 | Deferred configurations | `mkDeferredConfiguration`, `deferChild`, `isDeferred`, `isDeferredConfiguration`, `mkArg`, `isArg` |
-| Ecosystem sources | `ecosystemSrc` |
+| Ecosystem sources | `ecosystemSrc`, `selectedSourceName` |
 | Lists | `lists.unique`, `lists.zipListsWith`, `lists.init`, `lists.last` |
 | Attribute sets | `attrsets.genAttrs`, `attrsets.filterAttrs` |
 | Strings | `strings.hasInfix` |
@@ -495,6 +508,14 @@ The registries are in the manifest and nowhere else in the library:
 `libManifest.evalDataDirs`, and `libManifest.sourceDirs`. A
 `libOverlayImports` selection refers into `libManifest.libOverlays`,
 and a package set selects from `libManifest.pkgOverlays`.
+
+`mkExtendedLib overlays` composes the list `overlays` of lib overlay
+entries over the empty seed and returns the library. The library
+holds only what the entries add. An entry is an
+`{ key ? null, imports ? [ ], overlay }` attribute set, such as
+`mkLibOverlay` returns. Each entry is applied after the entries it
+imports, and each key is applied once. The composition has no
+registry, so a name given in place of an entry is refused.
 
 `ecosystemSrc <name>` is the source the composition supplies for an
 ecosystem, by exact name: the source its `defaultEcosystemSrc`
@@ -970,8 +991,10 @@ Each of the three containers may also hold
 `unsafeCrossChildReferences`, by class a boolean. A configuration of
 class C that a setting for C reaches reads the full evaluation of the
 level that set it, with its children, as `crossChildLevel` on its
-manifest, and the name path to that level as `crossChildLevelPath`.
-Elsewhere both are null. Each container reaches as it does for
+full manifest, and the name path to that level as `crossChildLevelPath`.
+Its childless manifest and every other manifest of a configuration
+with a class hold null in both. A configuration with no class has
+neither field. Each container reaches as it does for
 additions: `forChildren` every configuration of the class beneath,
 `forNearestChildren` the nearest ones, `forDirectChildren` the direct
 children.
@@ -993,12 +1016,28 @@ children.
   beside the childless one: `parent`, `nearest`, `ancestors` and the
   other ancestor readers give the childless manifest, and
   `crossChildLevel` gives the full one.
-- Only the configurations of the classes the setting names get it. No
-  manifest holds the full evaluation for anyone else: the lib of the
-  full evaluation of a level carries it in the closures of its
-  `finalizeChild` and `deferChild`, which hand it to the configurations
-  they finalize, and `mkConfiguration` takes it off the parent it
-  records. The lib of a childless evaluation carries none.
+- Only the configurations of the classes the setting names get it, and
+  only in their full evaluation. The lib of the full evaluation of a
+  level carries it in the closures of its `finalizeChild` and
+  `deferChild`, which hand it to the configurations they finalize, and
+  `mkConfiguration` takes it off the parent it records. The childless
+  manifest of a configuration the setting reaches holds null as
+  `crossChildLevel`. That manifest is the `parent` its children
+  receive, the entry their `ancestors` and `nearest` hold, and the
+  `evalManifest` of the childless evaluation's lib, which readers
+  reach through its value. So a configuration of a class the setting
+  does not name finds the full evaluation neither on the manifest of
+  an ancestor nor in the lib that its value carries. The lib of a childless
+  evaluation carries none of what the full evaluation hands down.
+- The childless evaluation of a configuration the setting reaches
+  reads null as `lib.caisson-core.evalManifest.crossChildLevel`, so
+  what its children read of its value through `parent` is built
+  without the full evaluation.
+- An integration that passes the evaluated value of a configuration
+  to other configurations passes what that value holds. The value of
+  a full evaluation holds the lib of that evaluation, whose
+  `evalManifest` holds its `crossChildLevel`, so a reader of that
+  value can read the full evaluation of the level.
 - An `evaluate` that names `crossChildFull` in its pattern receives
   the full manifest of the configuration it evaluates, in both views,
   where the configuration sets the option for some class, and null
@@ -1175,7 +1214,7 @@ and root readers for flakes and git working trees).
 
 `upgrades` names the default updater for a dependency: the program
 on the workstation that moves it to a newer revision, which a tool
-such as `topside upgrade` runs. It is plain data, an attribute set by
+such as `topside dependency upgrade` runs. It is plain data, an attribute set by
 dependency name whose entries hold an updater name and its arguments:
 
 ```nix

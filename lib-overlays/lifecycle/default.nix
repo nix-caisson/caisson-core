@@ -199,17 +199,25 @@ let
     }:
     let
       isKeyed = overlay: (overlay.key or null) != null;
-      # The entry an element of a selection or of an import list
-      # stands for.
+      # Resolves an element of a selection or of an import list to
+      # the entry it stands for. `naming` says where a name was
+      # given. The message for a name that nothing registers begins
+      # with it.
       resolved =
-        importerKey: raw:
+        naming: raw:
         if builtins.isString raw then
-          registry.${raw} or (builtins.throw ''
-            caisson-core: ${
-              if importerKey == null then "a selected lib overlay" else "the lib overlay `${importerKey}`"
-            } imports `${raw}`, and this composition registers no lib overlay under that
-            name. It registers: ${builtins.concatStringsSep ", " (builtins.attrNames registry)}.
-          '')
+          registry.${raw} or (builtins.throw (
+            if registry == { } then
+              ''
+                caisson-core: ${naming} `${raw}`, and this composition has no registry, so
+                a name stands for no entry. Give the entry, such as `mkLibOverlay` returns.
+              ''
+            else
+              ''
+                caisson-core: ${naming} `${raw}`, and this composition registers no lib overlay
+                under that name. It registers: ${builtins.concatStringsSep ", " (builtins.attrNames registry)}.
+              ''
+          ))
         else if !(builtins.isAttrs raw && raw ? overlay) then
           builtins.throw ''
             Library overlays are `{ imports, overlay }` attrsets (build them
@@ -229,7 +237,7 @@ let
         builtins.genList (
           i:
           let
-            entry = resolved key (builtins.elemAt imports i);
+            entry = resolved "the lib overlay `${key}` imports" (builtins.elemAt imports i);
             entryKey = if isKeyed entry then entry.key else "${key}#import-${builtins.toString i}";
           in
           entry
@@ -241,8 +249,8 @@ let
       flattenOverlay =
         raw:
         let
-          overlay = resolved null raw;
-          imports = builtins.map (resolved null) (overlay.imports or [ ]);
+          overlay = resolved "the selection names" raw;
+          imports = builtins.map (resolved "a selected lib overlay imports") (overlay.imports or [ ]);
         in
         if isKeyed overlay then
           # `intersectAttrs` keeps the overlay value itself, so `compose`
@@ -1297,8 +1305,9 @@ let
   # system is no level, so the configurations at the system receive
   # these as they are. They travel through the `finalizeChild` and
   # `deferChild` of the lib of the full evaluation (`withEvaluation`),
-  # and no manifest holds them, so a configuration reads the full
-  # evaluation of a level only as its `crossChildLevel`.
+  # and no manifest holds them. A configuration reads the full
+  # evaluation of a level only as its `crossChildLevel`, which its
+  # full manifest alone holds (`configurationFor`).
   crossChildLevelsBeneath =
     crossChildLevels: childless: full:
     let
@@ -1469,9 +1478,13 @@ let
   # Set through `forNearestChildren`, it applies to the nearest of
   # them. Set through `forDirectChildren`, it applies to those among
   # its direct children. The configurations it applies to get the
-  # full evaluation of this one as `crossChildLevel`, beside the
-  # childless manifest every reader of the parent gets. No manifest
-  # holds the full evaluation for anyone else (`crossChildLevelsBeneath`).
+  # full evaluation of this one as `crossChildLevel` on their full
+  # manifests, beside the childless manifest every reader of the
+  # parent gets. Their childless manifests, which their children
+  # receive as `parent` and their descendants find among their
+  # ancestors, hold null there, so a configuration of another class
+  # reads the full evaluation on no manifest of an ancestor. A
+  # classless configuration has no `crossChildLevel` field.
   #
   # `evaluate` may name `crossChildFull` in its pattern. It then
   # receives the full manifest of the configuration in both views,
@@ -1788,7 +1801,22 @@ let
                     else
                       historyWithChildren childlessManifest.history children;
                 }
-                // (if childless then { } else { inherit childlessManifest; });
+                // (if childless then { } else { inherit childlessManifest; })
+                # The childless manifest is the parent of the children,
+                # their ancestors hold it, and its lib is what its
+                # readers reach through its value. It holds null as
+                # `crossChildLevel` and `crossChildLevelPath`, so only
+                # the full evaluation of a configuration reads the
+                # level that `unsafeCrossChildReferences` gives it.
+                // (
+                  if childless && base ? crossChildLevel then
+                    {
+                      crossChildLevel = null;
+                      crossChildLevelPath = null;
+                    }
+                  else
+                    { }
+                );
             in
             manifest;
           childlessManifest = view true;
@@ -3208,7 +3236,7 @@ let
         # selected entries are in it, the module registrations are not.
         modules =
           if builtins.isFunction rawModules then
-            rawModules bootstrapLib
+            checkedByRegistryKey "modules" "modules" "class" (rawModules bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "modules"} to be a function taking the bootstrap
@@ -3314,6 +3342,67 @@ let
             )
           );
 
+        # Returns the registrations that the `modules` or `configs`
+        # function returned, after checking that they are an attribute
+        # set keyed by registry key, each an attribute set. `argument`
+        # names the argument in the messages, and `what` names its
+        # entries. `group` names its registry keys, which are the class
+        # of a module or the integration of a configuration. A registry
+        # key is checked when it is read.
+        checkedByRegistryKey =
+          argument: what: group: registered:
+          if builtins.isAttrs registered then
+            builtins.mapAttrs (
+              key: entries:
+              if builtins.isAttrs entries then
+                entries
+              else
+                builtins.throw ''
+                  mkLib expects each ${group} of ${registryArgument argument} to be an attribute set of
+                  ${what} by name, but the ${group} `${key}` is ${describeDataDir entries}.
+                  Register each of its ${what} under its name, such as
+                  `${key}.<name> = ./module.nix;`.
+                ''
+            ) registered
+          else
+            builtins.throw ''
+              mkLib expects ${registryArgument argument} to return an attribute set of ${what}
+              keyed by ${group} and then name (`{ <${group}>.<name> = ./module.nix; }`), but it
+              returned a ${builtins.typeOf registered}.
+            '';
+
+        # Returns the registrations that the `libOverlays` or
+        # `pkgOverlays` function returned, after checking that they are
+        # an attribute set of entries by name. An entry is an attribute
+        # set with `overlay`, which is how the composition recognizes
+        # one. `what` names the kind of overlay, and `constructor` is
+        # the entry constructor of the registry, which the messages
+        # suggest. An entry is checked when it is read.
+        checkedOverlays =
+          argument: what: constructor: registered:
+          if builtins.isAttrs registered then
+            builtins.mapAttrs (
+              entryName: entry:
+              if builtins.isAttrs entry && entry ? overlay then
+                entry
+              else
+                builtins.throw ''
+                  mkLib expects each entry of ${registryArgument argument} to be a ${what} entry,
+                  an `{ imports ? [ ], overlay }` attribute set such as
+                  `lib.caisson-core.${constructor}` returns, but `${entryName}` is ${
+                    if builtins.isAttrs entry then "an attribute set without `overlay`" else describeDataDir entry
+                  }.
+                  Make the entry with the entry constructor of ${registryArgument argument}:
+                  `${entryName} = lib.caisson-core.${constructor} ./x;`.
+                ''
+            ) registered
+          else
+            builtins.throw ''
+              mkLib expects ${registryArgument argument} to return an attribute set of ${what}
+              entries keyed by name (`{ <name> = lib.caisson-core.${constructor} ./x; }`),
+              but it returned a ${builtins.typeOf registered}.
+            '';
+
         # The data directory registries: consumed projects' entries
         # under `<kind>.<project>/<name>`, then the local registrations,
         # with the project of each entry beside them, as the module
@@ -3334,7 +3423,7 @@ let
         # only; consumed projects contribute none.
         configs =
           if builtins.isFunction rawConfigs then
-            rawConfigs bootstrapLib
+            checkedByRegistryKey "configs" "configurations" "integration" (rawConfigs bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "configs"} to be a function taking the bootstrap
@@ -3347,7 +3436,7 @@ let
         # carries the entry constructor as `caisson-core.mkLibOverlay`.
         libOverlays =
           if builtins.isFunction rawLibOverlays then
-            rawLibOverlays coreLib
+            checkedOverlays "libOverlays" "lib overlay" "mkLibOverlay" (rawLibOverlays coreLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "libOverlays"} to be a function taking the core
@@ -3362,7 +3451,7 @@ let
         # `caisson-core.mkPkgOverlay`.
         localPkgOverlays =
           if builtins.isFunction rawPkgOverlays then
-            rawPkgOverlays bootstrapLib
+            checkedOverlays "pkgOverlays" "package overlay" "mkPkgOverlay" (rawPkgOverlays bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "pkgOverlays"} to be a function taking the bootstrap
