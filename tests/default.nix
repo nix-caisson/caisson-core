@@ -4370,16 +4370,21 @@ let
         ];
 
     # Only the configurations of a class `unsafeCrossChildReferences`
-    # names get the full evaluation of the level. A configuration of
-    # another class finds it on no manifest it can read: not on its
-    # parent, its ancestors or itself. The lib of a childless
-    # evaluation, which a reader of the parent reaches through its
-    # value, finalizes children with nothing.
+    # names get the full evaluation of the level, and only on their
+    # full manifests. A configuration of another class finds it on no
+    # manifest it can read: not on its parent, its ancestors, the
+    # nearest ancestor of each integration or itself, and not in the
+    # lib a reader of the parent reaches through its value. That holds
+    # for one nested in a configuration of a named class, and for one
+    # evaluated per system there, whose parent is a system. The lib
+    # of a childless evaluation finalizes children with nothing. A
+    # configuration with no class has no `crossChildLevel` field.
     lifecycleCrossChildFullOnlyForTheNamedClasses =
       let
         composed = core.mkLib {
           dependencies = { };
           name = "probe-project";
+          systems = [ "x86_64-linux" ];
         };
         classed = class: stubIntegrationWith { inherit class; };
         hidden = [
@@ -4396,13 +4401,41 @@ let
               forNearestChildren.unsafeCrossChildReferences.leaf = true;
               forDirectChildren.unsafeCrossChildReferences.leaf = true;
               children.stub.other = classed "stub" "stub" lib (_lib: { });
-              children.leaf.named = classed "leaf" "leaf" lib (_lib: { });
+              children.leaf.named = classed "leaf" "leaf" lib (lib: {
+                children.stub.inner = classed "stub" "stub" lib (_lib: { });
+                children.machine.host = stubIntegrationWith {
+                  class = "stub";
+                  perSystem = true;
+                } "machine" lib (_lib: { });
+              });
+              children.plain.unclassed = stubIntegrationWith { } "plain" lib (_lib: { });
             });
           })
         );
         mid = top.children.group.mid;
         other = mid.children.stub.other;
         named = mid.children.leaf.named;
+        inner = named.children.stub.inner;
+        host = named.children.system.x86_64-linux.children.machine.host;
+        # Every manifest of an ancestor `manifest` can read, and the
+        # manifest of the lib each one's value holds.
+        readable =
+          manifest:
+          let
+            ancestors = [ manifest.parent ] ++ manifest.ancestors ++ builtins.attrValues manifest.nearest;
+          in
+          ancestors
+          ++ builtins.map (ancestor: ancestor.value.seenLib.caisson-core.evalManifest) (
+            builtins.filter (ancestor: ancestor ? value.seenLib) ancestors
+          );
+        levelOf = manifest: manifest.crossChildLevel or null;
+        pathOf = manifest: manifest.crossChildLevelPath or null;
+        seesNoLevel =
+          manifest:
+          levelOf manifest == null
+          && builtins.all (ancestor: levelOf ancestor == null && pathOf ancestor == null) (
+            readable manifest
+          );
         forged =
           other.parent.value.seenLib.caisson-core.finalizeChild
             {
@@ -4429,7 +4462,25 @@ let
         direct = { };
       }
       && named.crossChildLevel.name == "mid"
-      && !named.crossChildLevel.childless;
+      && !named.crossChildLevel.childless
+      && named.crossChildLevelPath == [
+        {
+          type = "group";
+          name = "mid";
+        }
+      ]
+      && named.value.seenLib.caisson-core.evalManifest.crossChildLevel.name == "mid"
+      && named.childlessManifest.crossChildLevel == null
+      && named.childlessManifest.crossChildLevelPath == null
+      && inner.parent.name == "named"
+      && builtins.length (readable inner) > builtins.length inner.ancestors
+      && builtins.all seesNoLevel [
+        other
+        inner
+        host
+      ]
+      && !(mid.children.plain.unclassed ? crossChildLevel)
+      && !(mid.children.plain.unclassed ? crossChildLevelPath);
 
     # An `evaluate` that names `crossChildFull` receives the full
     # manifest of the configuration it evaluates, in the childless
@@ -5968,6 +6019,45 @@ let
       && builtins.isFunction r.lib.caisson-core.mkLib
       && r.meta.order == coreNames
       && builtins.attrNames r.lib.caisson-core == builtins.attrNames core;
+
+    # `mkExtendedLib` composes lib overlay entries over the empty seed
+    # and returns the library. It applies an entry after the entries
+    # it imports, and a keyed entry that two imports share once. It
+    # refuses a name, since the composition has no registry.
+    lifecycleMkExtendedLibComposesEntries =
+      let
+        counted = entry "test.counted" [ ] (
+          _final: prev: {
+            count = (prev.count or 0) + 1;
+            order = (prev.order or [ ]) ++ [ "counted" ];
+          }
+        );
+        left = entry "test.left" [ counted ] (_final: prev: { order = prev.order ++ [ "left" ]; });
+        right = entry "test.right" [ counted ] (
+          final: prev: {
+            order = prev.order ++ [ "right" ];
+            sees = final.count;
+          }
+        );
+        lib = core.mkExtendedLib [
+          left
+          right
+          {
+            imports = [ ];
+            overlay = _final: prev: { order = prev.order ++ [ "keyless" ]; };
+          }
+        ];
+      in
+      lib.count == 1
+      && lib.sees == 1
+      && lib.order == [
+        "counted"
+        "left"
+        "right"
+        "keyless"
+      ]
+      && !(lib ? caisson-core)
+      && throws (core.mkExtendedLib [ "test.left" ]);
 
     # A dependency whose pin names the directory holding its pin files (as
     # a reader given a directory records it): the record states the
