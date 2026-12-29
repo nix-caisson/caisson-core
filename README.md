@@ -967,8 +967,10 @@ Each of the three containers may also hold
 `unsafeCrossChildReferences`, by class a boolean. A configuration of
 class C that a setting for C reaches reads the full evaluation of the
 level that set it, with its children, as `crossChildLevel` on its
-manifest, and the name path to that level as `crossChildLevelPath`.
-Elsewhere both are null. Each container reaches as it does for
+full manifest, and the name path to that level as `crossChildLevelPath`.
+Its childless manifest and every other manifest of a configuration
+with a class hold null in both. A configuration with no class has
+neither field. Each container reaches as it does for
 additions: `forChildren` every configuration of the class beneath,
 `forNearestChildren` the nearest ones, `forDirectChildren` the direct
 children.
@@ -990,22 +992,40 @@ children.
   beside the childless one: `parent`, `nearest`, `ancestors` and the
   other ancestor readers give the childless manifest, and
   `crossChildLevel` gives the full one.
-- Only the configurations of the classes the setting names get it. No
-  manifest holds the full evaluation for anyone else: the lib of the
-  full evaluation of a level carries it in the closures of its
-  `finalizeChild` and `deferChild`, which hand it to the configurations
-  they finalize, and `mkConfiguration` takes it off the parent it
-  records. The lib of a childless evaluation carries none.
-- Only a configuration that `mkConfiguration` or
+- Only the configurations of the classes the setting names get it, and
+  only in their full evaluation. The lib of the full evaluation of a
+  level carries it in the closures of its `finalizeChild` and
+  `deferChild`, which hand it to the configurations they finalize, and
+  `mkConfiguration` takes it off the parent it records. The childless
+  manifest of a configuration the setting applies to holds null as
+  `crossChildLevel`. That manifest is the `parent` its children
+  receive, the entry their `ancestors` and `nearest` hold, and the
+  `evalManifest` of the childless evaluation's lib, which readers find
+  through its value. So a configuration of a class the setting does
+  not name finds the full evaluation neither on the manifest of an
+  ancestor nor in the lib that its value carries. The lib of a
+  childless evaluation carries none of what the full evaluation hands
+  down.
+- Among those configurations, only one that `mkConfiguration` or
   `mkDeferredConfiguration` returns gets the full evaluation, as
   `finalizeChild` and `deferChild` hand the levels only to such a
   configuration. A child declared as a plain function of
   `{ name, parent }` receives a parent without the levels. A
   configuration that the function builds and calls with that parent
-  reads null as `crossChildLevel` and `crossChildLevelPath`, even when
-  the setting names its class. The levels hold the full evaluations
-  for every class the setting names. Handing them only to
-  configurations keeps them out of code that is not a configuration.
+  reads null as `crossChildLevel` and `crossChildLevelPath` on its
+  full manifest as well, even when the setting names its class. The
+  levels hold the full evaluations for every class the setting names.
+  Handing them only to configurations keeps them out of code that is
+  not a configuration.
+- The childless evaluation of a configuration the setting applies to
+  reads null as `lib.caisson-core.evalManifest.crossChildLevel`, so
+  what its children read of its value through `parent` is built
+  without the full evaluation.
+- An integration that passes the evaluated value of a configuration
+  to other configurations passes what that value holds. The value of
+  a full evaluation holds the lib of that evaluation, whose
+  `evalManifest` holds its `crossChildLevel`, so a reader of that
+  value can read the full evaluation of the level.
 - An `evaluate` that names `crossChildFull` in its pattern receives
   the full manifest of the configuration it evaluates, in both views,
   where the configuration sets the option for some class, and null
