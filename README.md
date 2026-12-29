@@ -1015,7 +1015,7 @@ the level, `forNearestChildren` to the nearest ones, and
   its parent cannot be written. A configuration that reads the full
   evaluation at a level can close such a loop, which Nix reports as
   infinite recursion; the `unsafe` prefix says so.
-- The configurations the setting reaches get the full evaluation
+- The configurations the setting applies to get the full evaluation
   beside the childless one: `parent`, `nearest`, `ancestors` and the
   other ancestor readers give the childless manifest, and
   `crossChildLevel` gives the full one.
@@ -1024,15 +1024,27 @@ the level, `forNearestChildren` to the nearest ones, and
   level carries it in the closures of its `finalizeChild` and
   `deferChild`, which hand it to the configurations they finalize, and
   `mkConfiguration` takes it off the parent it records. The childless
-  manifest of a configuration the setting reaches holds null as
+  manifest of a configuration the setting applies to holds null as
   `crossChildLevel`. That manifest is the `parent` its children
   receive, the entry their `ancestors` and `nearest` hold, and the
-  `evalManifest` of the childless evaluation's lib, which readers
-  reach through its value. So a configuration of a class the setting
-  does not name finds the full evaluation neither on the manifest of
-  an ancestor nor in the lib that its value carries. The lib of a childless
-  evaluation carries none of what the full evaluation hands down.
-- The childless evaluation of a configuration the setting reaches
+  `evalManifest` of the childless evaluation's lib, which readers find
+  through its value. So a configuration of a class the setting does
+  not name finds the full evaluation neither on the manifest of an
+  ancestor nor in the lib that its value carries. The lib of a
+  childless evaluation carries none of what the full evaluation hands
+  down.
+- Among those configurations, only one that `mkConfiguration` or
+  `mkDeferredConfiguration` returns gets the full evaluation, as
+  `finalizeChild` and `deferChild` hand the levels only to such a
+  configuration. A child declared as a plain function of
+  `{ name, parent }` receives a parent without the levels. A
+  configuration that the function builds and calls with that parent
+  reads null as `crossChildLevel` and `crossChildLevelPath` on its
+  full manifest as well, even when the setting names its class. The
+  levels hold the full evaluations for every class the setting names.
+  Handing them only to configurations keeps them out of code that is
+  not a configuration.
+- The childless evaluation of a configuration the setting applies to
   reads null as `lib.caisson-core.evalManifest.crossChildLevel`, so
   what its children read of its value through `parent` is built
   without the full evaluation.
