@@ -221,12 +221,12 @@ conventionsWith() {
 refuses "conventions with no root names root and the root readers" \
   "$(conventionsWith '{ }')" \
   "mkLib was given \`conventions\` and no \`root\`." \
-  "\`lib.caisson.roots.flake self ./.\` in a flake, \`lib.caisson.roots.git ./.\` in a git working tree"
+  "\`lib.caisson.roots.flake inputs ./.\` in a flake, \`lib.caisson.roots.git ./.\` in a git working tree"
 
 refuses "conventions with a root whose path is null names root and the root readers" \
   "$(conventionsWith '{ root = { outPath = ./.; path = null; }; }')" \
   "mkLib was given \`conventions\` and a \`root\` whose \`path\` is null." \
-  "\`lib.caisson.roots.flake self ./.\` in a flake"
+  "\`lib.caisson.roots.flake inputs ./.\` in a flake"
 
 refuses "conventions that is not a function names what was found" \
   "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = { }; }')" \
