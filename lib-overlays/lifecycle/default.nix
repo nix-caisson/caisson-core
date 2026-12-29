@@ -200,16 +200,23 @@ let
     let
       isKeyed = overlay: (overlay.key or null) != null;
       # The entry an element of a selection or of an import list
-      # stands for.
+      # stands for. `naming` says where a name was given, as the
+      # message for a name nothing registers states it.
       resolved =
-        importerKey: raw:
+        naming: raw:
         if builtins.isString raw then
-          registry.${raw} or (builtins.throw ''
-            caisson-core: ${
-              if importerKey == null then "a selected lib overlay" else "the lib overlay `${importerKey}`"
-            } imports `${raw}`, and this composition registers no lib overlay under that
-            name. It registers: ${builtins.concatStringsSep ", " (builtins.attrNames registry)}.
-          '')
+          registry.${raw} or (builtins.throw (
+            if registry == { } then
+              ''
+                caisson-core: ${naming} `${raw}`, and no registry backs this composition, so
+                a name stands for no entry. Give the entry, such as `mkLibOverlay` returns.
+              ''
+            else
+              ''
+                caisson-core: ${naming} `${raw}`, and this composition registers no lib overlay
+                under that name. It registers: ${builtins.concatStringsSep ", " (builtins.attrNames registry)}.
+              ''
+          ))
         else if !(builtins.isAttrs raw && raw ? overlay) then
           builtins.throw ''
             Library overlays are `{ imports, overlay }` attrsets (build them
@@ -229,7 +236,7 @@ let
         builtins.genList (
           i:
           let
-            entry = resolved key (builtins.elemAt imports i);
+            entry = resolved "the lib overlay `${key}` imports" (builtins.elemAt imports i);
             entryKey = if isKeyed entry then entry.key else "${key}#import-${builtins.toString i}";
           in
           entry
@@ -241,8 +248,8 @@ let
       flattenOverlay =
         raw:
         let
-          overlay = resolved null raw;
-          imports = builtins.map (resolved null) (overlay.imports or [ ]);
+          overlay = resolved "the selection names" raw;
+          imports = builtins.map (resolved "a selected lib overlay imports") (overlay.imports or [ ]);
         in
         if isKeyed overlay then
           # `intersectAttrs` keeps the overlay value itself, so `compose`
