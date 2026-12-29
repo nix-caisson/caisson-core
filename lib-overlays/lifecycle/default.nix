@@ -619,7 +619,7 @@ let
             {
               project = manifest.name or null;
               directory =
-                if (root.path or null) != null then builtins.toString root.path else directoryOf root;
+                if (root.path or null) != null then builtins.toString root.path else builtins.toString root.outPath;
             }
           ];
       listedIn =
@@ -2088,9 +2088,10 @@ let
   # mkLib and pointing here.
   mkLib =
     {
-      # The tree's dependencies, by name: each a tree with an
-      # `outPath`, and optionally `pin`, the record of how it is
-      # pinned. Reading pin files into this shape is for a reader
+      # The tree's dependencies, by name: each an attribute set with
+      # an `outPath`, and optionally `pin`, the record of how it is
+      # pinned, or a path or a string naming a store path, which has
+      # no `pin`. Reading pin files into this shape is for a reader
       # outside caisson-core. The composition's overlays and modules
       # read these from the manifest of `closure-lib`; a composition
       # with no dependencies passes `dependencies = { };`.
@@ -2099,7 +2100,9 @@ let
       # `outPath`, `path`, and the source-info fields of the tree
       # (`rev`, `dirty` and the like); null for a composition that is
       # not a caisson top, a library composed inside a test or a check.
-      # `path` is the location of the tree as a path value, such as
+      # `outPath` is required and never null; it is checked when it is
+      # read, since a flake's `self.outPath` cannot be read while the
+      # flake's outputs are computed. `path` is the location of the tree as a path value, such as
       # `./.` at the call site, or null where the root names none. A
       # pin directory inside `outPath` or `path` is recorded relative
       # to the root.
@@ -2192,9 +2195,27 @@ let
             '';
 
         rawRoot = resolvedArgs.root or null;
+        # A root's `outPath` is refused when it is null. The check runs
+        # where `outPath` is read, so the root of a flake, whose
+        # `outPath` is `self.outPath`, is not read while the outputs
+        # are computed.
         root =
-          if rawRoot == null || (builtins.isAttrs rawRoot && rawRoot ? outPath) then
+          if rawRoot == null then
+            null
+          else if builtins.isAttrs rawRoot && rawRoot ? outPath then
             rawRoot
+            // {
+              outPath =
+                if rawRoot.outPath == null then
+                  builtins.throw ''
+                    mkLib expects the `outPath` of `root` to be the location of the tree
+                    being built, a path or a string, but got null. A root reader gives the
+                    `outPath` of the tree it reads (`lib.caisson.roots.flake self ./.` in a
+                    flake, `lib.caisson.roots.git ./.` in a git working tree).
+                  ''
+                else
+                  rawRoot.outPath;
+            }
           else
             builtins.throw ''
               mkLib expects `root` to be the identity of the tree being built, an
@@ -2567,6 +2588,16 @@ let
           else
             default;
 
+        # A registry argument as a refusal names it: the field of
+        # `conventions` where the call left the argument out and
+        # `conventions` gave it, and the argument otherwise.
+        registryArgument =
+          name:
+          if (resolvedArgs.${name} or null) == null && (conventionArgs.${name} or null) != null then
+            "the `${name}` field that `conventions` returns"
+          else
+            "`${name}`";
+
         rawModules = conventional "modules" (_lib: { });
         rawConfigs = conventional "configs" (_lib: { });
         rawLibOverlays = conventional "libOverlays" (_lib: { });
@@ -2725,7 +2756,7 @@ let
                 inherit listedAs declared;
                 key = if declared then manifest.name else listedAs;
                 source =
-                  if root != null && (root.outPath or null) != null then
+                  if root != null then
                     builtins.toString root.outPath
                   else if builtins.isAttrs project && project ? outPath then
                     builtins.toString project.outPath
@@ -3100,7 +3131,7 @@ let
             rawModules bootstrapLib
           else
             builtins.throw ''
-              mkLib expects `modules` to be a function taking the bootstrap
+              mkLib expects ${registryArgument "modules"} to be a function taking the bootstrap
               library (`lib: { ... }`), usually
               `lib: lib.caisson-core.mkModules ./modules`, but got a
               ${builtins.typeOf rawModules}. Take the argument and ignore it
@@ -3151,7 +3182,7 @@ let
                   entries
                 else
                   builtins.throw ''
-                    mkLib expects each kind of `${argument}` to be an attribute set of
+                    mkLib expects each kind of ${registryArgument argument} to be an attribute set of
                     directories by name, but the kind `${kind}` is ${describeDataDir entries}.
                     Register each directory of the kind under its name, such as
                     `${kind}.<name> = lib.caisson-core.${constructor} ./dir;`.
@@ -3159,13 +3190,13 @@ let
               ) registered
             else
               builtins.throw ''
-                mkLib expects `${argument}` to return an attribute set of directories
+                mkLib expects ${registryArgument argument} to return an attribute set of directories
                 keyed by kind and then name (`{ <kind>.<name> = path; }`), but it
                 returned a ${builtins.typeOf registered}.
               ''
           else
             builtins.throw ''
-              mkLib expects `${argument}` to be a function that takes the bootstrap
+              mkLib expects ${registryArgument argument} to be a function that takes the bootstrap
               library and returns directories by kind and then name
               (`lib: { <kind>.<name> = path; }`), usually `${usual}`, but got a
               ${builtins.typeOf raw}. A directory registered by hand is made with
@@ -3226,7 +3257,7 @@ let
             rawConfigs bootstrapLib
           else
             builtins.throw ''
-              mkLib expects `configs` to be a function taking the bootstrap
+              mkLib expects ${registryArgument "configs"} to be a function taking the bootstrap
               library (`lib: { ... }`), usually
               `lib: lib.caisson-core.mkModules ./configs`, but got a
               ${builtins.typeOf rawConfigs}. Take the argument and ignore it
@@ -3239,7 +3270,7 @@ let
             rawLibOverlays coreLib
           else
             builtins.throw ''
-              mkLib expects `libOverlays` to be a function taking the core
+              mkLib expects ${registryArgument "libOverlays"} to be a function taking the core
               library (`lib: { <name> = lib.caisson-core.mkLibOverlay ./x; }`),
               usually `lib: lib.caisson-core.mkLibOverlays ./lib-overlays`, but got a
               ${builtins.typeOf rawLibOverlays}. Take the argument and ignore it
@@ -3254,7 +3285,7 @@ let
             rawPkgOverlays bootstrapLib
           else
             builtins.throw ''
-              mkLib expects `pkgOverlays` to be a function taking the bootstrap
+              mkLib expects ${registryArgument "pkgOverlays"} to be a function taking the bootstrap
               library (`lib: { <name> = lib.caisson-core.mkPkgOverlay ./x; }`),
               usually `lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays`, but got a
               ${builtins.typeOf rawPkgOverlays}.
@@ -3564,7 +3595,7 @@ let
                 rawPkgSets registeredLib
               else
                 builtins.throw ''
-                  mkLib expects `pkgSets` to be a function taking the library
+                  mkLib expects ${registryArgument "pkgSets"} to be a function taking the library
                   with the registrations (`lib: { <name> = <package config>; }`),
                   but got a ${builtins.typeOf rawPkgSets}.
                 '';
@@ -3588,7 +3619,7 @@ let
             ) declared
           else
             builtins.throw ''
-              mkLib expects `pkgSets` to return an attribute set of package
+              mkLib expects ${registryArgument "pkgSets"} to return an attribute set of package
               configs keyed by config name, but it returned a
               ${builtins.typeOf declared}.
             '';

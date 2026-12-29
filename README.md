@@ -370,6 +370,9 @@ core.mkLib {
   under. `conventions` that is not a function, or that returns
   something other than an attribute set, is refused with what it is
   or returned.
+- A field of `conventions` that the registry argument refuses is
+  refused as that field: the refusal names `conventions` and the
+  field, such as "the `modules` field that `conventions` returns".
 
 Each function `defaultDirs` returns takes its reader from the library
 `mkLib` hands it. A call that registers more than a directory holds
@@ -1128,11 +1131,15 @@ a flake's inputs, a `flake.lock` or another pin system's files become
 caisson framework has pin readers for flakes, flake-compat and npins,
 and root readers for flakes and git working trees).
 
-- A dependency is a tree with an `outPath`, as its pin system hands it
-  over, optionally with `pin`, the record of how it is pinned.
+- A dependency is an attribute set with an `outPath`, as its pin
+  system hands it over, optionally with `pin`, the record of how it is
+  pinned. A dependency can also be a path, or a string that names a
+  store path, which carries no `pin`, so no pin system moves it.
 - `root` is `{ outPath; path; dirty; rev; … }`, or null for a
   composition that is not a caisson top. `outPath` and the
-  source-info fields identify the tree. `path` is where the tree is,
+  source-info fields identify the tree. `outPath` is required, and
+  `mkLib` refuses a root whose `outPath` is null where it reads the
+  out path. `path` is where the tree is,
   as a path value such as `./.` at the call site, or null where the
   root names none. A reader that fetches the tree from a git working
   tree gives the directory in the working tree as `path` and the
