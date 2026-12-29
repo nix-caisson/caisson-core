@@ -239,6 +239,51 @@ refuses "conventions that returns something other than an attribute set names wh
   "mkLib expects \`conventions\` to return the registry arguments as an" \
   "but it returned a list for the root's"
 
+# A registry argument that is malformed: the refusal names the
+# argument when the call passes it, and the field of `conventions`
+# when `conventions` gives it.
+registryWith() {
+  printf '((import ./.).mkLib { dependencies = { }; root = { outPath = ./.; path = ./.; }; %s }).caisson-core.libManifest' "$1"
+}
+
+for argument in modules configs libOverlays pkgOverlays pkgSets evalDataDirs sourceDirs; do
+  refuses "the $argument field of conventions, not a function, names conventions and the field" \
+    "$(registryWith "conventions = path: { $argument = path + \"/$argument\"; };")" \
+    "mkLib expects the \`$argument\` field that \`conventions\` returns to be a function" \
+    "but got a" \
+    "path."
+
+  refuses "the $argument argument, not a function, names the argument" \
+    "$(registryWith "$argument = ./$argument;")" \
+    "mkLib expects \`$argument\` to be a function" \
+    "path."
+done
+
+refuses "an evalDataDirs field of conventions that returns something other than an attribute set names conventions" \
+  "$(registryWith 'conventions = _: { evalDataDirs = _: [ ]; };')" \
+  "mkLib expects the \`evalDataDirs\` field that \`conventions\` returns to return an attribute set" \
+  "but it" \
+  "returned a list."
+
+refuses "a kind of sourceDirs from conventions that is not an attribute set names conventions" \
+  "$(registryWith 'conventions = _: { sourceDirs = _: { src = 3; }; };')" \
+  "mkLib expects each kind of the \`sourceDirs\` field that \`conventions\` returns to be an attribute set" \
+  "the kind \`src\` is"
+
+refuses "a pkgSets field of conventions that returns something other than an attribute set names conventions" \
+  "$(registryWith 'conventions = _: { pkgSets = _: [ ]; };').pkgSets" \
+  "mkLib expects the \`pkgSets\` field that \`conventions\` returns to return an attribute set of package" \
+  "returned a" \
+  "list."
+
+# A root whose `outPath` is null: the refusal names `outPath` and
+# what it found where the out path is read, such as to state a pin
+# directory outside the root's `path` relative to the root.
+refuses "a root whose outPath is null is refused where the out path is read" \
+  "((import ./.).mkLib { dependencies.probe = { outPath = ./tests/fixtures/pins-plain-dir; pin = { system = \"flake\"; files.refs = \"flake.nix\"; dir = ./tests/fixtures/pins-plain-dir; }; }; root = { outPath = null; path = ./lib; }; }).caisson-core.libManifest.dependencies.probe.pin" \
+  "mkLib expects the \`outPath\` of \`root\` to be the location of the tree" \
+  "being built, a path or a string, but got null."
+
 refuses "a lib overlay selection that holds an element that is not an entry names it" \
   "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
   "mkLib expects \`libOverlayImports\` to return a list of registered" \
