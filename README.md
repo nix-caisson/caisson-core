@@ -198,16 +198,16 @@ The rest of this section is reference, one topic per heading:
   [Module classes](#module-classes),
   [Data directories](#data-directories),
   [Libraries loaded from a source](#libraries-loaded-from-a-source);
-- what it holds: [What the composed library carries](#what-the-composed-library-carries),
-  [What a registered file receives](#what-a-registered-file-receives),
-  [caisson-core composes itself](#caisson-core-composes-itself),
+- what it holds: [The composed library](#the-composed-library),
+  [The closure](#the-closure),
+  [Composing caisson-core](#composing-caisson-core),
   [Projects](#projects), [Package overlays](#package-overlays);
 - what it records: [The manifest](#the-manifest), [History](#history),
   [Phase manifests](#phase-manifests);
 - the tree of configurations: [Configurations](#configurations),
-  [Evaluating a configuration with and without its children](#evaluating-a-configuration-with-and-without-its-children),
-  [Configurations evaluated per system](#configurations-evaluated-per-system),
-  [What an evaluation gives its descendants](#what-an-evaluation-gives-its-descendants),
+  [Full and childless evaluations](#full-and-childless-evaluations),
+  [Per-system evaluation](#per-system-evaluation),
+  [`forChildren`](#forchildren),
   [Telling names apart](#telling-names-apart-elide),
   [Finding a manifest](#finding-a-manifest-manifestof).
 
@@ -477,9 +477,9 @@ it adds come from the source.
 The caisson framework supplies such an entry for the library its
 integrations call.
 
-### What the composed library carries
+### The composed library
 
-Under `caisson-core`:
+The composed library holds these names under `caisson-core`:
 
 | Group | Names |
 | --- | --- |
@@ -525,10 +525,10 @@ after caisson-core's entries may read it from `prev` to decide what
 it adds. An entry that a project contributes then gets the source
 from whichever composition it is composed into.
 
-### What a registered file receives
+### The closure
 
-A registered file takes a closure attribute set as its first argument
-list:
+A registered file receives the closure, an attribute set, as its
+first argument list:
 
 - a lib overlay file takes
   `{ closure-lib, mkLibOverlay, mkModule, ... }`;
@@ -537,18 +537,19 @@ list:
 
 `closure-lib` is the composed library from the composition that
 registered the file, bound lazily. So the functions in an overlay,
-and a module, reach that composition's registry under
+and a module, read that composition's registry from
 `caisson-core.libManifest.modules.<class>` wherever they are later
-composed or evaluated. Its dependencies are in the same manifest, at
+composed or evaluated. That composition's dependencies are in the
+same manifest, under
 `closure-lib.caisson-core.libManifest.dependencies`.
 
-### caisson-core composes itself
+### Composing caisson-core
 
-`lib/default.nix` holds the primitive, `compose`, and composes the
-overlays under `lib-overlays/<name>/default.nix` (`compose`,
-`resolve`, `lifecycle`, `readers`, `lists`, `attrsets`, `strings`,
-`functions`) over the empty
-seed into the `caisson-core` namespace.
+caisson-core composes itself. `lib/default.nix` holds the primitive,
+`compose`. It composes the overlays under
+`lib-overlays/<name>/default.nix` (`compose`, `resolve`, `lifecycle`,
+`readers`, `lists`, `attrsets`, `strings`, and `functions`) over the
+empty seed into the `caisson-core` namespace.
 
 `mkLib` composes the same entries into every library it builds,
 keyed `caisson-core/<name>`. So `import caisson-core` and
@@ -781,7 +782,7 @@ returns one:
 | --- | --- |
 | `type` | the integration name |
 | `evaluate` | the evaluator call. It takes `{ lib, manifest }`, the lib the evaluation runs on and the manifest being built, and returns an attribute set of the fields below |
-| `class` | the module class of the evaluation, null for one that has none. The manifest records it as `class` (see [What an evaluation gives the nearest configurations of a class](#what-an-evaluation-gives-the-nearest-configurations-of-a-class)) |
+| `class` | the module class of the evaluation, null for one that has none. The manifest records it as `class` (see [`forNearestChildren`](#fornearestchildren)) |
 | `record` | plain data the integration adds to the manifest. It may not name a field `mkConfiguration` writes |
 | `recordFromEvaluation` | the names of fields of the manifest that the evaluation fills in, from the `record` that `evaluate` returns. The names are given here because the fields of a manifest are known before anything evaluates. A name may not name a field `mkConfiguration` writes |
 | `perSystem` | whether the configuration is evaluated once per system (below) |
@@ -816,7 +817,7 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   `mkLib`, absent when it declares none. Its parent is the lib
   manifest.
 
-### Evaluating a configuration with and without its children
+### Full and childless evaluations
 
 A configuration that declares children is evaluated with them and,
 separately, without them. Each evaluation has its manifest, and each
@@ -849,7 +850,7 @@ Each of these manifests carries:
   `defaultEcosystemSrc`, `pkgSets` and the registries;
 - `defaultPkgs`, where a configuration above recorded one (below).
 
-### Configurations evaluated per system
+### Per-system evaluation
 
 An integration whose configurations are built for one system at a
 time, such as NixOS, passes `perSystem = true`. Such a configuration
@@ -899,11 +900,12 @@ where it is declared:
 - A configuration changes what the configurations nested in it get
   by returning `forChildren.systems` (next section).
 
-### What an evaluation gives its descendants
+### `forChildren`
 
-`evaluate` may return `forChildren` beside `value`, `outputs` and
-`children`. It is read from the childless evaluation and recorded on
-the manifest as `forChildren`.
+Through `forChildren`, an evaluation gives settings to its
+descendants. `evaluate` may return `forChildren` beside `value`,
+`outputs`, and `children`. It is read from the childless evaluation
+and recorded on the manifest as `forChildren`.
 
 | Field | What it gives the descendants |
 | --- | --- |
@@ -931,17 +933,19 @@ How they are inherited:
   architecture there, and a configuration evaluated once can return a
   list to narrow what its children are evaluated for.
 
-### What an evaluation gives the nearest configurations of a class
+### `forNearestChildren`
 
-An integration passes `class`, the module class its evaluations use,
-to `mkConfiguration`. It is recorded on the manifest as `class`, null
-when the integration passes none. `evaluate` may then also return
-`forNearestChildren`, with one field, `extraDefaultModuleImports`,
-shaped like `forChildren.extraDefaultModuleImports`. It is read from
-the childless evaluation and recorded on the manifest as
+Through `forNearestChildren`, an evaluation gives settings to the
+nearest configurations of a class beneath it. An integration passes
+`class`, the module class its evaluations use, to `mkConfiguration`.
+It is recorded on the manifest as `class`, null when the integration
+passes none. `evaluate` may then also return `forNearestChildren`,
+with one field, `extraDefaultModuleImports`, shaped like
+`forChildren.extraDefaultModuleImports`. It is read from the
+childless evaluation and recorded on the manifest as
 `forNearestChildren`.
 
-An addition for class C reaches the nearest configurations of class C
+An addition for class C goes to the nearest configurations of class C
 beneath the evaluation:
 
 - It passes through configurations of other classes, configurations
@@ -965,14 +969,15 @@ machine and adds a module for the NixOS configuration that runs on
 the machine. A NixOS configuration nested in that NixOS configuration
 does not get the module.
 
-### What an evaluation gives its direct children
+### `forDirectChildren`
 
-`evaluate` may also return `forDirectChildren`, with the per-class
-field `extraDefaultModuleImports` of the same shape. It is read from
-the childless evaluation and recorded on the manifest as
-`forDirectChildren`.
+Through `forDirectChildren`, an evaluation gives settings to its
+direct children. `evaluate` may also return `forDirectChildren`, with
+the per-class field `extraDefaultModuleImports` of the same shape. It
+is read from the childless evaluation and recorded on the manifest
+as `forDirectChildren`.
 
-- An addition for class C reaches the configurations of class C
+- An addition for class C goes to the configurations of class C
   declared directly beneath the evaluation, a configuration evaluated
   per system included, since a system is no level of its own.
 - It is placed in `defaultModuleImports.C` after the inherited
@@ -982,19 +987,20 @@ the childless evaluation and recorded on the manifest as
   receive it, and the configurations beneath a direct child do not
   inherit it.
 
-### Configurations that read the full evaluation of a level
+### `unsafeCrossChildReferences`
 
 Each of the three containers may also hold
 `unsafeCrossChildReferences`, by class a boolean. A configuration of
-class C that a setting for C reaches reads the full evaluation of the
-level that set it, with its children, as `crossChildLevel` on its
-full manifest, and the name path to that level as `crossChildLevelPath`.
-Its childless manifest and every other manifest of a configuration
-with a class hold null in both. A configuration with no class has
-neither field. Each container reaches as it does for
-additions: `forChildren` every configuration of the class beneath,
-`forNearestChildren` the nearest ones, `forDirectChildren` the direct
-children.
+class C that a setting for C applies to reads the full evaluation of
+the level that set it, with its children, as `crossChildLevel` on its
+full manifest. It reads the name path to that level as
+`crossChildLevelPath`. Its childless manifest and every other
+manifest of a configuration with a class hold null in both. A
+configuration with no class has neither field. Each container applies
+the setting to the same configurations as its additions.
+`forChildren` applies it to every configuration of the class beneath
+the level, `forNearestChildren` to the nearest ones, and
+`forDirectChildren` to the direct children.
 
 - The view ends at the level that set it: the configuration reaches
   the level's children of every integration and the configurations
