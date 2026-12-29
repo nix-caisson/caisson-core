@@ -1211,7 +1211,7 @@ and root readers for flakes and git working trees).
 
 `upgrades` names the default updater for a dependency: the program
 on the workstation that moves it to a newer revision, which a tool
-such as `topside upgrade` runs. It is plain data, an attribute set by
+such as `topside dependency upgrade` runs. It is plain data, an attribute set by
 dependency name whose entries hold an updater name and its arguments:
 
 ```nix
