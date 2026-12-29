@@ -6047,6 +6047,45 @@ let
       && r.meta.order == coreNames
       && builtins.attrNames r.lib.caisson-core == builtins.attrNames core;
 
+    # `mkExtendedLib` composes lib overlay entries over the empty seed
+    # and returns the library. It applies an entry after the entries
+    # it imports, and a keyed entry that two imports share once. It
+    # refuses a name, since the composition has no registry.
+    lifecycleMkExtendedLibComposesEntries =
+      let
+        counted = entry "test.counted" [ ] (
+          _final: prev: {
+            count = (prev.count or 0) + 1;
+            order = (prev.order or [ ]) ++ [ "counted" ];
+          }
+        );
+        left = entry "test.left" [ counted ] (_final: prev: { order = prev.order ++ [ "left" ]; });
+        right = entry "test.right" [ counted ] (
+          final: prev: {
+            order = prev.order ++ [ "right" ];
+            sees = final.count;
+          }
+        );
+        lib = core.mkExtendedLib [
+          left
+          right
+          {
+            imports = [ ];
+            overlay = _final: prev: { order = prev.order ++ [ "keyless" ]; };
+          }
+        ];
+      in
+      lib.count == 1
+      && lib.sees == 1
+      && lib.order == [
+        "counted"
+        "left"
+        "right"
+        "keyless"
+      ]
+      && !(lib ? caisson-core)
+      && throws (core.mkExtendedLib [ "test.left" ]);
+
     # A dependency whose pin names the directory holding its pin files (as
     # a reader given a directory records it): the record states the
     # pin files relative to the root when the directory lies in the
