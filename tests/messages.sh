@@ -117,6 +117,49 @@ refuses "a kind of eval data directories given as a path is refused, with its na
   "the kind \`ssh-keys\` is a path." \
   "\`ssh-keys.<name> = lib.caisson-core.mkEvalDataDir ./dir;\`."
 
+# A module, configuration, or overlay registry whose function returns
+# another shape: the refusal names the argument, and the registry key
+# or the entry.
+for case in modules:class configs:integration; do
+  argument="${case%%:*}"
+  group="${case#*:}"
+  refuses "a $argument function that returns a list is refused, with the argument" \
+    "$(dataDirsWith "$argument" '[ ]')" \
+    "mkLib expects \`$argument\` to return an attribute set of" \
+    "keyed by $group and then name (\`{ <$group>.<name> = ./module.nix; }\`), but it" \
+    "returned a list."
+
+  refuses "a $group of $argument given as a list is refused, with the argument and the $group" \
+    "$(dataDirsWith "$argument" '{ nixos = [ ]; }')" \
+    "mkLib expects each $group of \`$argument\` to be an attribute set of" \
+    "the $group \`nixos\` is a list." \
+    "\`nixos.<name> = ./module.nix;\`."
+done
+
+refuses "a libOverlays function that returns a list is refused, with the argument and the constructor" \
+  "$(dataDirsWith libOverlays '[ ]')" \
+  "mkLib expects \`libOverlays\` to return an attribute set of lib overlay" \
+  "entries keyed by name (\`{ <name> = lib.caisson-core.mkLibOverlay ./x; }\`)," \
+  "but it returned a list."
+
+refuses "a pkgOverlays function that returns a list is refused, with the argument and the constructor" \
+  "$(dataDirsWith pkgOverlays '[ ]')" \
+  "mkLib expects \`pkgOverlays\` to return an attribute set of package overlay" \
+  "entries keyed by name (\`{ <name> = lib.caisson-core.mkPkgOverlay ./x; }\`)," \
+  "but it returned a list."
+
+refuses "a lib overlay given as a number is refused, with its name and constructor" \
+  "$(dataDirsWith libOverlays '{ x = 5; }').x" \
+  "mkLib expects each entry of \`libOverlays\` to be a lib overlay entry," \
+  "\`x\` is an integer (5)." \
+  "\`x = lib.caisson-core.mkLibOverlay ./x;\`."
+
+refuses "a package overlay given as an attribute set without overlay is refused, with its name and constructor" \
+  "$(dataDirsWith pkgOverlays '{ x = { }; }').x" \
+  "mkLib expects each entry of \`pkgOverlays\` to be a package overlay entry," \
+  "\`x\` is an attribute set without \`overlay\`." \
+  "\`x = lib.caisson-core.mkPkgOverlay ./x;\`."
+
 refuses "a kind of eval data directories a project contributes as a path is refused, with the project, the registry, and the kind" \
   "((import ./.).mkLib { dependencies = { }; projects = _: { dep.evalDataDirs.ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }; }).caisson-core.libManifest.evalDataDirs" \
   "mkLib: the project \`dep\` contributes the kind \`ssh-keys\` of" \

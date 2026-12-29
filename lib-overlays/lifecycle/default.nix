@@ -3208,7 +3208,7 @@ let
         # selected entries are in it, the module registrations are not.
         modules =
           if builtins.isFunction rawModules then
-            rawModules bootstrapLib
+            checkedByRegistryKey "modules" "modules" "class" (rawModules bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "modules"} to be a function taking the bootstrap
@@ -3314,6 +3314,66 @@ let
             )
           );
 
+        # The registrations that the `modules` or `configs` function
+        # returned, checked to be an attribute set keyed by registry
+        # key, each an attribute set. `argument` names the argument in
+        # the messages, `what` names its entries, and `group` names its
+        # registry keys: the class of a module, the integration of a
+        # configuration. A registry key is checked when it is read.
+        checkedByRegistryKey =
+          argument: what: group: registered:
+          if builtins.isAttrs registered then
+            builtins.mapAttrs (
+              key: entries:
+              if builtins.isAttrs entries then
+                entries
+              else
+                builtins.throw ''
+                  mkLib expects each ${group} of ${registryArgument argument} to be an attribute set of
+                  ${what} by name, but the ${group} `${key}` is ${describeDataDir entries}.
+                  Register each of its ${what} under its name, such as
+                  `${key}.<name> = ./module.nix;`.
+                ''
+            ) registered
+          else
+            builtins.throw ''
+              mkLib expects ${registryArgument argument} to return an attribute set of ${what}
+              keyed by ${group} and then name (`{ <${group}>.<name> = ./module.nix; }`), but it
+              returned a ${builtins.typeOf registered}.
+            '';
+
+        # The registrations that the `libOverlays` or `pkgOverlays`
+        # function returned, checked to be an attribute set of entries
+        # by name. An entry is an attribute set with `overlay`, which
+        # is how the composition recognizes one. `what` names the kind
+        # of overlay, and `constructor` is the entry constructor of the
+        # registry, which the messages suggest. An entry is checked
+        # when it is read.
+        checkedOverlays =
+          argument: what: constructor: registered:
+          if builtins.isAttrs registered then
+            builtins.mapAttrs (
+              entryName: entry:
+              if builtins.isAttrs entry && entry ? overlay then
+                entry
+              else
+                builtins.throw ''
+                  mkLib expects each entry of ${registryArgument argument} to be a ${what} entry,
+                  an `{ imports ? [ ], overlay }` attribute set such as
+                  `lib.caisson-core.${constructor}` returns, but `${entryName}` is ${
+                    if builtins.isAttrs entry then "an attribute set without `overlay`" else describeDataDir entry
+                  }.
+                  Make the entry with the entry constructor of ${registryArgument argument}:
+                  `${entryName} = lib.caisson-core.${constructor} ./x;`.
+                ''
+            ) registered
+          else
+            builtins.throw ''
+              mkLib expects ${registryArgument argument} to return an attribute set of ${what}
+              entries keyed by name (`{ <name> = lib.caisson-core.${constructor} ./x; }`),
+              but it returned a ${builtins.typeOf registered}.
+            '';
+
         # The data directory registries: consumed projects' entries
         # under `<kind>.<project>/<name>`, then the local registrations,
         # with the project of each entry beside them, as the module
@@ -3334,7 +3394,7 @@ let
         # only; consumed projects contribute none.
         configs =
           if builtins.isFunction rawConfigs then
-            rawConfigs bootstrapLib
+            checkedByRegistryKey "configs" "configurations" "integration" (rawConfigs bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "configs"} to be a function taking the bootstrap
@@ -3347,7 +3407,7 @@ let
         # carries the entry constructor as `caisson-core.mkLibOverlay`.
         libOverlays =
           if builtins.isFunction rawLibOverlays then
-            rawLibOverlays coreLib
+            checkedOverlays "libOverlays" "lib overlay" "mkLibOverlay" (rawLibOverlays coreLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "libOverlays"} to be a function taking the core
@@ -3362,7 +3422,7 @@ let
         # `caisson-core.mkPkgOverlay`.
         localPkgOverlays =
           if builtins.isFunction rawPkgOverlays then
-            rawPkgOverlays bootstrapLib
+            checkedOverlays "pkgOverlays" "package overlay" "mkPkgOverlay" (rawPkgOverlays bootstrapLib)
           else
             builtins.throw ''
               mkLib expects ${registryArgument "pkgOverlays"} to be a function taking the bootstrap
