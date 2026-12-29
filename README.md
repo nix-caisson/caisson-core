@@ -986,7 +986,7 @@ children.
   its parent cannot be written. A configuration that reads the full
   evaluation at a level can close such a loop, which Nix reports as
   infinite recursion; the `unsafe` prefix says so.
-- The configurations the setting reaches get the full evaluation
+- The configurations the setting applies to get the full evaluation
   beside the childless one: `parent`, `nearest`, `ancestors` and the
   other ancestor readers give the childless manifest, and
   `crossChildLevel` gives the full one.
@@ -997,15 +997,15 @@ children.
   they finalize, and `mkConfiguration` takes it off the parent it
   records. The lib of a childless evaluation carries none.
 - Only a configuration that `mkConfiguration` or
-  `mkDeferredConfiguration` returns gets it, as `finalizeChild` and
-  `deferChild` hand the levels only to such a configuration. A child
-  declared as a plain function of `{ name, parent }` receives a parent
-  without the levels, so a configuration it builds and calls with that
-  parent reads null
-  as `crossChildLevel` and `crossChildLevelPath`, even when its class
-  is one the setting names. This keeps the levels, which hold the full
-  evaluations for every class the setting names, out of code that is
-  no configuration.
+  `mkDeferredConfiguration` returns gets the full evaluation, as
+  `finalizeChild` and `deferChild` hand the levels only to such a
+  configuration. A child declared as a plain function of
+  `{ name, parent }` receives a parent without the levels. A
+  configuration that the function builds and calls with that parent
+  reads null as `crossChildLevel` and `crossChildLevelPath`, even when
+  the setting names its class. The levels hold the full evaluations
+  for every class the setting names. Handing them only to
+  configurations keeps them out of code that is not a configuration.
 - An `evaluate` that names `crossChildFull` in its pattern receives
   the full manifest of the configuration it evaluates, in both views,
   where the configuration sets the option for some class, and null
