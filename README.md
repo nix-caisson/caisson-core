@@ -737,6 +737,12 @@ fixpoint sees it.
   or null.
 - A rebuilt lib carries `withManifests` too, keeping what is already
   filled in.
+- `caisson-core.withEvaluation { evalManifest; crossChildLevels; }`
+  rebuilds the stage the same way for a module evaluation, with
+  `evalManifest` filled in and its `finalizeChild` and `deferChild`
+  bound to `crossChildLevels`, what the evaluation gives the
+  configurations it finalizes through `unsafeCrossChildReferences`.
+  `mkConfiguration` builds the lib of each evaluation with it.
 
 ### Configurations
 
@@ -980,9 +986,20 @@ children.
   its parent cannot be written. A configuration that reads the full
   evaluation at a level can close such a loop, which Nix reports as
   infinite recursion; the `unsafe` prefix says so.
-- When a level sets the option for some class, its childless manifest
-  carries its full manifest as `crossChildFull`; on other manifests it
-  is null.
+- The configurations the setting reaches get the full evaluation
+  beside the childless one: `parent`, `nearest`, `ancestors` and the
+  other ancestor readers give the childless manifest, and
+  `crossChildLevel` gives the full one.
+- Only the configurations of the classes the setting names get it. No
+  manifest holds the full evaluation for anyone else: the lib of the
+  full evaluation of a level carries it in the closures of its
+  `finalizeChild` and `deferChild`, which hand it to the configurations
+  they finalize, and `mkConfiguration` takes it off the parent it
+  records. The lib of a childless evaluation carries none.
+- An `evaluate` that names `crossChildFull` in its pattern receives
+  the full manifest of the configuration it evaluates, in both views,
+  where the configuration sets the option for some class, and null
+  elsewhere. A childless evaluation reads its children that way.
 
 ### Deferred configurations
 
