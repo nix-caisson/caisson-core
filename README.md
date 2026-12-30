@@ -963,9 +963,9 @@ It is recorded on the manifest as `class`, null when the integration
 passes none. `evaluate` may then also return `forNearestChildren`,
 with the fields `extraDefaultModuleImports` and
 `excludedDefaultModuleImports`, shaped like those of `forChildren`.
-An exclusion reaches the configurations an addition reaches, and
-connects in `excludedDefaultModuleImports.C` in the same way. It is read from the
-childless evaluation and recorded on the manifest as
+An exclusion goes to the same configurations as an addition, and
+connects in `excludedDefaultModuleImports.C` in the same way. It is
+read from the childless evaluation and recorded on the manifest as
 `forNearestChildren`.
 
 An addition for class C goes to the nearest configurations of class C
@@ -997,10 +997,10 @@ does not get the module.
 Through `forDirectChildren`, an evaluation gives settings to its
 direct children. `evaluate` may also return `forDirectChildren`, with
 the per-class fields `extraDefaultModuleImports` and
-`excludedDefaultModuleImports` of the same shape. An exclusion reaches
-the configurations an addition reaches. It
-is read from the childless evaluation and recorded on the manifest
-as `forDirectChildren`.
+`excludedDefaultModuleImports` of the same shape. An exclusion goes
+to the same configurations as an addition. It is read from the
+childless evaluation and recorded on the manifest as
+`forDirectChildren`.
 
 - A direct child is the first configuration beneath the evaluation,
   on each path down, that is not structural. An integration passes

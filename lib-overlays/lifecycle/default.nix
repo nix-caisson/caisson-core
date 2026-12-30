@@ -1279,7 +1279,7 @@ let
   # The per-class lists that `forChildren`, `forNearestChildren`, and
   # `forDirectChildren` hand down, by the name of the field in each
   # container, with the name of the manifest field that holds the
-  # entries in force at a configuration. Each reaches the
+  # entries in force for a configuration. Each goes to the
   # configurations of its class by the rule of its container, and
   # each entry is a record as `inheritedFrom` describes it:
   #
@@ -1308,10 +1308,10 @@ let
 
   # The entries for the nearest children that a manifest beneath
   # `parent` receives, by field of `forNearestChildren`
-  # (`handedDownFields`) and then class: those that reached `parent`
-  # and did not connect there, then those `parent` gives. An entry
-  # connects at a configuration of its class, so a configuration of
-  # class C passes on none of the entries for C that reached it. A
+  # (`handedDownFields`) and then class: those that `parent` received
+  # and did not connect, then those `parent` gives. An entry connects
+  # in a configuration of its class, so a configuration of class C
+  # passes on none of the entries for C that it received. A
   # configuration of another class, a system, and a configuration
   # with no class pass them on unchanged. Each entry is a record as
   # `inheritedFrom` describes it, with `level`, the name path of the
@@ -1472,7 +1472,7 @@ let
     let
       inherited = inheritedFrom parent;
       # The entries of the field `container` of `forDirectChildren`
-      # that reach the configuration.
+      # that the configuration receives.
       direct =
         container:
         if structural then
@@ -1489,7 +1489,7 @@ let
               }
             ) (((level.forDirectChildren or { }).${container} or { }).${class} or [ ])
           ) (directLevelsOf parent);
-      # Each handed-down list in force at the configuration, with the
+      # Each handed-down list in force for the configuration, with the
       # entries for its class that connect here.
       connected = builtins.listToAttrs (
         builtins.map (
@@ -1598,7 +1598,7 @@ let
   # Each of the three containers may also hold
   # `excludedDefaultModuleImports`, by class a list of records of the
   # same shape, whose `select` returns the modules to remove from the
-  # default selection of that class. They reach the configurations
+  # default selection of that class. They go to the configurations
   # beneath as the additions of their container do, and the manifest
   # holds those in force as `excludedDefaultModuleImports`. The
   # integration removes them (`handedDownFields`).
