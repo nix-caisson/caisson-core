@@ -4278,6 +4278,108 @@ let
           "direct"
         ];
 
+    # A structural configuration is no level for `forDirectChildren`,
+    # as a system is not: what a level gives its direct children passes
+    # through the structural configurations declared in it, at any
+    # depth, to the first configuration on each path that is not
+    # structural. A structural configuration does not receive it. What
+    # a structural configuration gives its direct children follows
+    # what it passes on, and a setting of `unsafeCrossChildReferences`
+    # it makes replaces the one it received. A configuration of
+    # another class that is not structural is a level.
+    lifecycleDirectAdditionsPassThroughStructural =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+          systems = [ "x86_64-linux" ];
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        grouping = stubIntegrationWith {
+          class = "group";
+          structural = true;
+        } "group";
+        addition = file: value: {
+          select = _lib: [ value ];
+          inherit file;
+        };
+        selected =
+          manifest:
+          builtins.concatMap (entry: entry.select manifest.value.seenLib) (
+            manifest.defaultModuleImports.${manifest.class} or [ ]
+          );
+        levelOf =
+          manifest: if manifest.crossChildLevel == null then null else manifest.crossChildLevel.name;
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forDirectChildren.extraDefaultModuleImports.stub = [ (addition "top.nix" "from the top") ];
+            forDirectChildren.extraDefaultModuleImports.group = [ (addition "top.nix" "for a group") ];
+            forDirectChildren.unsafeCrossChildReferences.stub = true;
+            children.group.rack = grouping lib (lib: {
+              children.group.shelf = grouping lib (lib: {
+                forDirectChildren.extraDefaultModuleImports.stub = [ (addition "shelf.nix" "from the shelf") ];
+                children.stub.node = classed "stub" "stub" lib (lib: {
+                  children.stub.inner = classed "stub" "stub" lib (_lib: { });
+                });
+                children.machine.host = stubIntegrationWith {
+                  class = "stub";
+                  perSystem = true;
+                } "machine" lib (_lib: { });
+              });
+              children.stub.sideways = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.off = grouping lib (lib: {
+              forDirectChildren.unsafeCrossChildReferences.stub = false;
+              children.stub.unread = classed "stub" "stub" lib (_lib: { });
+            });
+            children.layout.disk = classed "layout" "layout" lib (lib: {
+              children.stub.under = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        rack = top.children.group.rack;
+        shelf = rack.children.group.shelf;
+        node = shelf.children.stub.node;
+        host = shelf.children.system.x86_64-linux.children.machine.host;
+      in
+      rack.structural
+      && !node.structural
+      && selected rack == [ ]
+      && selected shelf == [ ]
+      && levelOf rack == null
+      &&
+        selected node == [
+          "from the top"
+          "from the shelf"
+        ]
+      &&
+        builtins.map (entry: entry.level) node.defaultModuleImports.stub == [
+          [ ]
+          [
+            {
+              type = "group";
+              name = "rack";
+            }
+            {
+              type = "group";
+              name = "shelf";
+            }
+          ]
+        ]
+      && builtins.all (entry: entry.direct) node.defaultModuleImports.stub
+      && selected node.children.stub.inner == [ ]
+      &&
+        selected host == [
+          "from the top"
+          "from the shelf"
+        ]
+      && selected rack.children.stub.sideways == [ "from the top" ]
+      && levelOf node == "probe-project"
+      && levelOf host == "probe-project"
+      && levelOf node.children.stub.inner == null
+      && levelOf top.children.group.off.children.stub.unread == null
+      && selected top.children.layout.disk.children.stub.under == [ ];
+
     # `unsafeCrossChildReferences.<class>` lets the configurations of
     # the class it reaches read the full evaluation of the level that
     # set it (`crossChildLevel`), where they would otherwise see only
