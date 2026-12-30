@@ -1070,6 +1070,7 @@ let
         evalDataDirs = true;
         sourceDirs = true;
         pkgSets = true;
+        packages = true;
       }
       && throws (core.mkLib { dependencies = [ ]; });
 
@@ -2123,6 +2124,136 @@ let
       && manifest.configs == { }
       && manifest.root.path == ./fixtures/default-dirs;
 
+    # `mkPackages` makes one entry per key of a `packages` registry, in
+    # the order of the keys, with the key read as an attribute path in
+    # Nix syntax: a quoted segment keeps its dot, and a backslash in
+    # quotes escapes the byte after it.
+    packagesEntriesReadQuotedSegments =
+      let
+        file = ./fixtures/default-dirs;
+        entries = core.mkPackages "probe" {
+          topside = file;
+          "kdePackages.qtTopside" = file;
+          ${''nodePackages."foo.js"''} = file;
+          ${''a."b\"c".d''} = file;
+        };
+      in
+      builtins.map (entry: entry.attrPath) entries == [
+        [
+          "a"
+          "b\"c"
+          "d"
+        ]
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [
+          "nodePackages"
+          "foo.js"
+        ]
+        [ "topside" ]
+      ]
+      && builtins.all (
+        entry: entry.project == "probe" && entry.file == file && entry._type == "caisson-package"
+      ) entries;
+
+    # A key that is not an attribute path is refused when its entry is
+    # read: an empty segment, a quote left open, or text after a closing
+    # quote.
+    packagesMalformedKeysAreRefused =
+      let
+        attrPathOf =
+          key: (builtins.head (core.mkPackages null { ${key} = ./fixtures/default-dirs; })).attrPath;
+      in
+      throws (attrPathOf "a..b")
+      && throws (attrPathOf ''a."b'')
+      && throws (attrPathOf ''"a"b'')
+      && throws (attrPathOf ".a")
+      && throws (attrPathOf "a.")
+      &&
+        attrPathOf ''"".a'' == [
+          ""
+          "a"
+        ];
+
+    # mkLib records the entries of its `packages` registry in the
+    # manifest of every stage, each with the project's name, and a call
+    # without `packages` records none.
+    lifecyclePackagesInTheManifest =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe";
+          packages = {
+            hello = ./fixtures/default-dirs;
+            "kdePackages.qtProbe" = _: null;
+          };
+          # The function of a registry argument reads the entries from
+          # the lib it receives.
+          pkgOverlays = lib: {
+            probe = lib.caisson-core.mkPkgOverlay (_: {
+              overlay = _: _: {
+                seen = builtins.length lib.caisson-core.libManifest.packages;
+              };
+            });
+          };
+        };
+        manifest = composed.caisson-core.libManifest;
+      in
+      builtins.map (entry: entry.attrPath) manifest.packages == [
+        [ "hello" ]
+        [
+          "kdePackages"
+          "qtProbe"
+        ]
+      ]
+      && builtins.all (entry: entry.project == "probe") manifest.packages
+      && (builtins.elemAt manifest.packages 1).file == null
+      && (manifest.pkgOverlays.probe.overlay { } { }).seen == 2
+      && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
+
+    # `packages` that is not an attribute set of package.nix files is
+    # refused, naming the argument.
+    lifecyclePackagesRefused =
+      let
+        manifestOf =
+          packages:
+          (core.mkLib {
+            dependencies = { };
+            inherit packages;
+          }).caisson-core.libManifest;
+      in
+      throws (manifestOf [ ]).packages
+      && throws (manifestOf { a = 1; }).packages
+      && !(throws (manifestOf { a = ./fixtures/default-dirs; }).packages);
+
+    # `conventions` fills `packages` where the call leaves it out, the
+    # call wins where it gives it, and a `conventions` without the
+    # field gives no packages.
+    lifecyclePackagesFromConventions =
+      let
+        withPackages = _path: { packages.fromConventions = ./fixtures/default-dirs; };
+        without = path: { modules = lib: lib.caisson-core.mkModules (path + "/modules"); };
+        attrPathsOf =
+          args:
+          builtins.map (entry: entry.attrPath)
+            (core.mkLib (
+              {
+                dependencies = { };
+                root = rootAt ./fixtures/default-dirs;
+              }
+              // args
+            )).caisson-core.libManifest.packages;
+      in
+      attrPathsOf { conventions = withPackages; } == [ [ "fromConventions" ] ]
+      &&
+        attrPathsOf {
+          conventions = withPackages;
+          packages.fromTheCall = ./fixtures/default-dirs;
+        } == [ [ "fromTheCall" ] ]
+      && attrPathsOf { conventions = without; } == [ ];
+
     # A `conventions` written for another version of mkLib: a field it
     # does not give is no registration, and a field that names no
     # registry argument is ignored.
@@ -2365,6 +2496,7 @@ let
         "moduleProjects"
         "modules"
         "nearest"
+        "packages"
         "parent"
         "pkgOverlayProjects"
         "pkgOverlays"
@@ -2385,6 +2517,7 @@ let
       && manifest.nearest == { }
       && manifest.children == { }
       && manifest.pkgOverlays == { }
+      && manifest.packages == [ ]
       &&
         manifest.dependencies == {
           probe = theDependencies.probe // {

@@ -49,6 +49,20 @@
 #                              for mkLib, which calls it with the
 #                              `path` of its `root`.
 #
+# The package entries, from packages.nix, which mkLib also imports:
+#
+#   mkPackage { attrPath, package, project }
+#                              one package entry: the package.nix of a
+#                              package, its attribute path as a list,
+#                              the file it was read from and the
+#                              project that registers it.
+#   mkPackages project registry
+#                              the entries of a `packages` registry,
+#                              an attribute set from attribute path,
+#                              written in Nix syntax, to package.nix:
+#                              `mkPackage` of each, in the order of the
+#                              keys.
+#
 # The entry constructors of the two directory registries:
 #
 #   mkEvalDataDir ./dir        the path itself, a part of the tree it
@@ -108,6 +122,8 @@
 # layout registers by hand.
 { ... }:
 let
+
+  packages = builtins.import ./packages.nix;
 
   # What an entry of a directory being read is, for the messages.
   entryRule = "a directory that holds a default.nix, or a symlink to such a directory";
@@ -342,6 +358,10 @@ in
         defaultDirs
         mkEvalDataDir
         mkSourceDir
+        ;
+      inherit (packages)
+        mkPackage
+        mkPackages
         ;
     };
   };

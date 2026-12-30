@@ -2234,7 +2234,7 @@ let
       root ? null,
       # A function of the root's `path` that returns registry arguments
       # by name (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
-      # `evalDataDirs`, `sourceDirs`, `pkgSets`), such as
+      # `evalDataDirs`, `sourceDirs`, `pkgSets`, `packages`), such as
       # `caisson-core.defaultDirs`. Each of those arguments that the
       # call leaves out or passes as null takes the field of the same
       # name, and a field the result lacks gives no registration. A
@@ -2307,6 +2307,15 @@ let
       # Nothing here interprets them; they are recorded in the full
       # manifest's `pkgSets`.
       pkgSets ? null,
+      # `{ <attribute path> = package.nix; }`: the packages this tree
+      # registers, each under its attribute path written as a string in
+      # Nix syntax (`topside`, `"kdePackages.qtTopside"`,
+      # `''nodePackages."foo.js"''`), with its package.nix as a path or
+      # a function. mkLib reads no directory for it: the manifest
+      # records the entries `caisson-core.mkPackages` makes of it, each
+      # with the project's `name`, as `packages`. Nothing here places
+      # them in a package set.
+      packages ? null,
     }@resolvedArgs:
     (
       let
@@ -2730,6 +2739,7 @@ let
         rawPkgSets = conventional "pkgSets" (_lib: { });
         rawEvalDataDirs = conventional "evalDataDirs" (_lib: { });
         rawSourceDirs = conventional "sourceDirs" (_lib: { });
+        rawPackages = conventional "packages" { };
         rawLibOverlayImports = given "libOverlayImports" (
           lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
@@ -3433,6 +3443,38 @@ let
         );
         registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
 
+        # The package entries: `mkPackages` of the `packages` registry,
+        # each with the project's name. The registry is local alone:
+        # consumed projects contribute their packages through the
+        # package overlays they export.
+        packageEntries =
+          let
+            refused = builtins.filter (
+              key:
+              let
+                value = rawPackages.${key};
+              in
+              !(builtins.isPath value || builtins.isString value || builtins.isFunction value)
+            ) (builtins.attrNames rawPackages);
+          in
+          if !builtins.isAttrs rawPackages then
+            builtins.throw ''
+              mkLib expects ${registryArgument "packages"} to be an attribute set from attribute
+              path to package.nix (`{ topside = ./packages/topside/package.nix; }`), but got a
+              ${builtins.typeOf rawPackages}.
+            ''
+          else if refused != [ ] then
+            builtins.throw ''
+              mkLib expects each value of ${registryArgument "packages"} to be a package.nix, a path
+              or a function, but ${
+                builtins.concatStringsSep ", " (
+                  builtins.map (key: "`${key}` is a ${builtins.typeOf rawPackages.${key}}") refused
+                )
+              }.
+            ''
+          else
+            (builtins.import ../readers/packages.nix).mkPackages name rawPackages;
+
         # The configurations of this tree, keyed by module class then
         # name (`configs/<class>/<name>` on disk): the modules a top
         # evaluates and the child configurations a configuration evaluates,
@@ -3710,8 +3752,10 @@ let
         # export selections drawn
         # from the manifest see project-borne entries exactly like
         # hand-registered entries; `projects` keeps the raw per-project
-        # capture. Checks belong to the export side (integrations), not
-        # here.
+        # capture. `packages` are the package entries of the `packages`
+        # registry, in every stage, so the functions of the registry
+        # arguments read them from the lib they receive. Checks belong
+        # to the export side (integrations), not here.
         stageManifest = {
           _type = "caisson-manifest";
           type = "lib";
@@ -3723,6 +3767,7 @@ let
             systems
             ;
           dependencies = recordedDependencies;
+          packages = packageEntries;
           libOverlays = registeredLibOverlays;
           libOverlayProjects = registeredLibOverlayProjects;
           inputs = [ ];

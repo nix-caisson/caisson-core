@@ -173,6 +173,10 @@ core.mkLib {
   pkgSets = lib: { };                 # package configs by config name, each
                                       # an integration's mkConfiguration
                                       # call, given the registered lib
+  packages = {                        # packages by attribute path, written
+    hello = ./packages/hello/package.nix;
+  };                                  # in Nix syntax, each its package.nix;
+                                      # recorded as entries (see Packages)
   projects = dependencies: { inherit (dependencies) some-pin; };
                                       # consumed projects by project name,
                                       # selected from `dependencies`
@@ -201,7 +205,8 @@ The rest of this section is reference, one topic per heading:
 - what it holds: [The composed library](#the-composed-library),
   [The closure](#the-closure),
   [Composing caisson-core](#composing-caisson-core),
-  [Projects](#projects), [Package overlays](#package-overlays);
+  [Projects](#projects), [Package overlays](#package-overlays),
+  [Packages](#packages);
 - what it records: [The manifest](#the-manifest), [History](#history),
   [Phase manifests](#phase-manifests);
 - the tree of configurations: [Configurations](#configurations),
@@ -375,7 +380,7 @@ name is present whatever `path` holds.
 `defaultDirs` is a `conventions` for `mkLib`. `mkLib` calls
 `conventions` with the `path` of its `root`, and each registry
 argument (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
-`evalDataDirs`, `sourceDirs`, `pkgSets`) that the call leaves out
+`evalDataDirs`, `sourceDirs`, `pkgSets`, `packages`) that the call leaves out
 or passes as null takes the field of the same name:
 
 ```nix
@@ -675,6 +680,42 @@ and modules. `namedKeys` gives their keys, so an entry that a listed
 project re-exports, such as `<project>/<other>/default`, is not among
 them. The layer that builds package sets applies both.
 
+### Packages
+
+`packages` registers the tree's packages: an attribute set from the
+attribute path of each package, written as a string in Nix syntax,
+to its `package.nix`, a path or a function.
+
+```nix
+packages = {
+  hello = ./packages/hello/package.nix;
+  "kdePackages.qtHello" = ./packages/kdePackages.qtHello/package.nix;
+  ''nodePackages."hello.js"'' = ./packages/nodePackages.hello.js/package.nix;
+};
+```
+
+`mkLib` reads no directory for it. The manifest records
+`mkPackages name packages` as `packages`, in every stage, so a
+registry argument reads the entries from the library it receives.
+A `packages` that is not an attribute set, or a value that is
+neither a path nor a function, is refused where the entries are
+read, and the refusal names the argument.
+
+- `mkPackage { attrPath, package, project }` makes one entry:
+  `attrPath` as a list of strings, `package`, `file` (the path, or
+  null for a function), and `project`.
+- `mkPackages project registry` makes one entry per key, in the order
+  of the keys. A key is split on dots, and a segment written in
+  double quotes keeps its dots, so `nodePackages."hello.js"` is
+  `[ "nodePackages" "hello.js" ]`. A backslash in quotes escapes the
+  byte after it. A key with an empty unquoted segment or an open
+  quote is refused when its entry is read.
+
+An entry holds no scope and no package set. caisson-core places
+nothing: the layer that builds package sets reads the entries.
+Consumed projects contribute no entries; their packages arrive
+through the package overlays they export.
+
 ### The manifest
 
 The manifest describes the composition and is recorded at
@@ -694,6 +735,7 @@ The manifest describes the composition and is recorded at
 | `libOverlayProjects`, `pkgOverlayProjects` | where each lib overlay and each package overlay came from, by name |
 | `configs` | the `configs` registration |
 | `pkgSets` | the package configs the `pkgSets` function declared, each finalized |
+| `packages` | the package entries of the `packages` registry, in every stage (see Packages) |
 | `entries` | the selection in composition order |
 | `libOverlayImports` | how the composition selected its lib overlays (see Selecting lib overlays); absent from the core lib's manifest |
 | `history` | the events recorded on the way to the lib |
