@@ -3288,15 +3288,21 @@ let
 
         # The name of the pinned source `defaultEcosystemSrc` selects
         # for each ecosystem, or null where it returns a value it built
-        # in another way. Each name is read from the selection applied
-        # to the dependencies tagged with their names (source-names.nix), so
-        # recording the names forces no dependency the selection does not
-        # read.
+        # in another way. An ecosystem whose entry is null is left out,
+        # since that entry gives no source. Each name is read from the
+        # selection applied to the dependencies tagged with their names
+        # (source-names.nix), so recording the names forces no
+        # dependency the selection does not read.
         defaultEcosystemSrcNames =
           let
             names = builtins.import ../resolve/source-names.nix;
+            selected = rawEcosystems (names.tagged dependencies);
           in
-          builtins.mapAttrs (_: names.nameOf) (rawEcosystems (names.tagged dependencies));
+          builtins.mapAttrs (_: names.nameOf) (
+            builtins.removeAttrs selected (
+              builtins.filter (name: selected.${name} == null) (builtins.attrNames selected)
+            )
+          );
 
         # `modules` and `configs` are functions of the bootstrap lib: the
         # selected entries are in it, the module registrations are not.
