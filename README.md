@@ -929,6 +929,7 @@ and recorded on the manifest as `forChildren`.
 | Field | What it gives the descendants |
 | --- | --- |
 | `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection for that class, those from the caisson top first |
+| `excludedDefaultModuleImports` | by class, a list of selections of the same shape, whose modules the integration removes from the default selection for that class. caisson-core hands them down and reads none of them |
 | `defaultPkgs` | a package set selection for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
 | `systems` | the systems that the per-system configurations nested in it are evaluated for, until a configuration nested in it states another list. Null when it states none |
 
@@ -936,6 +937,7 @@ How they are inherited:
 
 - The manifest for a configuration holds the registry it sees as
   `modules`, the selections added above it as `defaultModuleImports`,
+  the exclusions given above it as `excludedDefaultModuleImports`,
   and the package set selection as `defaultPkgs`.
 - Every level on the way down extends or replaces them in turn. So
   what a configuration gives is inherited by its children and by the
@@ -959,9 +961,11 @@ nearest configurations of a class beneath it. An integration passes
 `class`, the module class its evaluations use, to `mkConfiguration`.
 It is recorded on the manifest as `class`, null when the integration
 passes none. `evaluate` may then also return `forNearestChildren`,
-with one field, `extraDefaultModuleImports`, shaped like
-`forChildren.extraDefaultModuleImports`. It is read from the
-childless evaluation and recorded on the manifest as
+with the fields `extraDefaultModuleImports` and
+`excludedDefaultModuleImports`, shaped like those of `forChildren`.
+An exclusion goes to the same configurations as an addition, and
+connects in `excludedDefaultModuleImports.C` in the same way. It is
+read from the childless evaluation and recorded on the manifest as
 `forNearestChildren`.
 
 An addition for class C goes to the nearest configurations of class C
@@ -978,8 +982,8 @@ beneath the evaluation:
   configuration of class C passes on its additions for C, which
   connect at the next configurations of class C nested in that
   configuration.
-- The additions on their way down are carried on each manifest as
-  `nearestPending`, by class.
+- The entries on their way down are carried on each manifest as
+  `nearestPending`, by field of `forNearestChildren` and then class.
 
 A configuration adds a module this way when its direct children run
 on what the configuration describes, such as a colmena node to deploy
@@ -992,9 +996,11 @@ does not get the module.
 
 Through `forDirectChildren`, an evaluation gives settings to its
 direct children. `evaluate` may also return `forDirectChildren`, with
-the per-class field `extraDefaultModuleImports` of the same shape. It
-is read from the childless evaluation and recorded on the manifest
-as `forDirectChildren`.
+the per-class fields `extraDefaultModuleImports` and
+`excludedDefaultModuleImports` of the same shape. An exclusion goes
+to the same configurations as an addition. It is read from the
+childless evaluation and recorded on the manifest as
+`forDirectChildren`.
 
 - A direct child is the first configuration beneath the evaluation,
   on each path down, that is not structural. An integration passes
