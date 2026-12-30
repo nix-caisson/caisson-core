@@ -440,21 +440,14 @@ by kind and then name. The first level of `eval-data-dirs` and of
 `source-dirs` is the kind, whatever its name, and caisson-core keeps
 no list of kinds.
 
-- `mkEvalDataDir path` is the path itself, a part of the tree it is
-  in. Its entries are read during evaluation: the `flake.lock` that a
-  pin reader reads, a key file that a configuration reads. It is not
-  copied to the store. In a read-only evaluation, such as
-  `nix flake check --no-build`, Nix computes a store copy of a path
-  without making it, and a read through that copy fails.
-- `mkSourceDir path` is the path itself, for a directory that a
-  derivation takes as input. A derivation that interpolates it, as
-  `src = lib.caisson.sourceDirs.rust-crates.app;` does, copies that
-  directory alone to the store, under the name of the directory. So
-  the derivation depends on that directory, and not on the whole tree
-  it is in. `lib.fileset.toSource` takes it as `root` and narrows it
-  to the files a build reads.
-- Both take a path and refuse any other value. Neither constructor
-  filters files.
+- `evalDataDirs` holds data that the Nix tree reads during
+  evaluation: the pins that a pin reader reads, SSH keys, JSON that a
+  module imports.
+- `sourceDirs` holds data that packages build from, such as the
+  source of a package, which a derivation takes as `src`.
+- `mkEvalDataDir path` and `mkSourceDir path` each return the path
+  itself. Both refuse any other value, and neither filters files.
+  `lib.fileset.toSource` takes an entry as `root`.
 - `mkLib` checks both registries, the local registrations and those
   a listed project contributes alike. Each kind is an attribute set
   of entries by name, and each entry is a path or a string with
@@ -463,7 +456,7 @@ no list of kinds.
   the refusal names it, the registry, and, for a contributed one,
   the project.
 - Nothing in either registry is for secrets: the entries of both are
-  copied into the store, as the tree that holds them is.
+  in the store whenever the tree that holds them is.
 
 A tree whose source sits at its root can register it by hand:
 

@@ -64,23 +64,11 @@
 #
 # The entry constructors of the two directory registries:
 #
-#   mkEvalDataDir ./dir        the path itself, a part of the tree it
-#                              is in, which an evaluation reads (a
-#                              flake.lock a pin reader reads, a key
-#                              file a configuration reads). It is not
-#                              copied to the store: a read-only
-#                              evaluation, such as
-#                              `nix flake check --no-build`, computes a
-#                              store copy without making it, and a
-#                              read through that copy fails.
-#   mkSourceDir ./dir          the path itself, for a directory a
-#                              derivation takes as input. A derivation
-#                              that interpolates it copies that
-#                              directory alone to the store, named
-#                              after the directory, so it depends on
-#                              that directory and not on the whole tree
-#                              it is in. `lib.fileset` narrows it
-#                              further.
+#   mkEvalDataDir ./dir        the path itself, for data the Nix tree
+#                              reads (a flake.lock a pin reader reads,
+#                              a key file a configuration reads).
+#   mkSourceDir ./dir          the path itself, for data packages
+#                              build from (the source of a package).
 #
 # Neither constructor filters files. mkLib checks the kinds and the
 # entries of both registries, local and contributed: each kind is an

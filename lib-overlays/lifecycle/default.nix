@@ -2376,14 +2376,14 @@ let
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkEvalDataDir` makes an entry; usually
       # `lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs`: the
-      # directories that evaluation reads, such as the flake.lock a pin
-      # reader reads, each the path itself, not a store copy.
+      # data the Nix tree reads, such as the flake.lock a pin reader
+      # reads, each the path itself.
       evalDataDirs ? null,
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkSourceDir` makes an entry; usually
-      # `lib: lib.caisson-core.mkSourceDirs ./source-dirs`: the
-      # directories that end up in the store, such as the source of a
-      # package, each copied to a separate store path.
+      # `lib: lib.caisson-core.mkSourceDirs ./source-dirs`: the data
+      # packages build from, such as the source of a package, each the
+      # path itself.
       sourceDirs ? null,
       # `lib: { <name> = <package config evaluation>; }`, given the
       # registered lib: the package configs this tree declares, by config
