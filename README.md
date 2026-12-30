@@ -144,7 +144,7 @@ core.mkLib {
                           # exact name, selected from `dependencies`; read back
                           # with `ecosystemSrc`
   upgrades = {                        # the default updater of each pinned dependency,
-    some-pin = { updater = "tag"; args.pattern = "^v"; };
+    some-pin = { updater = "tag"; args.pattern = "^v[0-9.]+$"; };
   };                                  # by name (see Dependencies and the root)
   modules = lib: { };                 # class-keyed local registrations,
                                       # given the bootstrap lib

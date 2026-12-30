@@ -2442,6 +2442,38 @@ let
       )
       && throws (core.pkgOverlaysFor [ { overlay = _final: _prev: { }; } ]);
 
+    # Two entries with different origins under one key are refused when
+    # the walk meets the second entry through an import cycle, while the
+    # first entry is on its path.
+    composeRefusesTwoEntriesUnderOneKeyThroughACycle =
+      let
+        overlay = _final: _prev: { };
+        second = {
+          key = "a";
+          origin = "/two";
+          inherit overlay;
+        };
+        between = {
+          key = "b";
+          imports = [ second ];
+          inherit overlay;
+        };
+        first = {
+          key = "a";
+          origin = "/one";
+          imports = [ between ];
+          inherit overlay;
+        };
+        # A cycle back to the same entry is not a clash.
+        loop = {
+          key = "a";
+          origin = "/one";
+          imports = [ (between // { imports = [ loop ]; }) ];
+          inherit overlay;
+        };
+      in
+      throws (compose { entries = [ first ]; }).lib && !throws (compose { entries = [ loop ]; }).lib;
+
     lifecycleLocalModulesRegister =
       let
         composed = core.mkLib {
@@ -5419,6 +5451,28 @@ let
           "extra"
         ];
       };
+
+    # A selection may name a registered lib overlay by its key. The
+    # record lists that key, as it lists the key of an overlay selected
+    # as an entry.
+    lifecycleLibOverlaySelectionByNameIsRecorded =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          libOverlays = lib: {
+            core = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/base;
+            extra = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/top;
+          };
+          libOverlayImports = lib: [
+            "extra"
+            lib.caisson-core.libManifest.libOverlays.core
+          ];
+        };
+      in
+      composed.caisson-core.libManifest.libOverlayImports.selected == [
+        "extra"
+        "core"
+      ];
 
     # `definers` names every layer that defines a path, the winner last,
     # with the value after each layer and its binding position when the
