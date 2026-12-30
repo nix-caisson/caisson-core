@@ -6101,8 +6101,8 @@ let
       && r.meta.order == coreNames
       && builtins.attrNames r.lib.caisson-core == builtins.attrNames core;
 
-    # The function sets of caisson-core merge over what an earlier
-    # overlay put under their names: an attribute a keyed entry applied
+    # caisson-core's function sets merge over what an earlier overlay
+    # put under their names: an attribute that a keyed entry applied
     # before them adds to each set stays beside the functions
     # caisson-core ships.
     lifecycleCoreFunctionSetsKeepEarlierAttributes =
