@@ -1614,8 +1614,8 @@ let
   # integration removes them (`handedDownFields`). In the same way each
   # container may hold `extraDefaultTags` and `excludedDefaultTags`,
   # by class a list of records `{ tags; file; }`, whose tags the
-  # integration adds to and removes from the default tags of a
-  # configuration of the class. The manifest holds those in force as
+  # integration adds to and removes from the default tags for that
+  # class. The manifest holds those in force as
   # `defaultTags` and `excludedDefaultTags`.
   #
   # `class` is the module class of the evaluation, null for an

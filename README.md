@@ -930,7 +930,7 @@ and recorded on the manifest as `forChildren`.
 | --- | --- |
 | `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection for that class, those from the caisson top first |
 | `excludedDefaultModuleImports` | by class, a list of selections of the same shape, whose modules the integration removes from the default selection for that class. caisson-core hands them down and reads none of them |
-| `extraDefaultTags`, `excludedDefaultTags` | by class, a list of records `{ tags; file; }`, whose tags the integration adds to and removes from the default tags of a configuration of that class. caisson-core hands them down as it hands down the selections, and the manifest holds those in force as `defaultTags` and `excludedDefaultTags` |
+| `extraDefaultTags`, `excludedDefaultTags` | by class, a list of records `{ tags; file; }`, whose tags the integration adds to and removes from the default tags for that class. caisson-core hands them down as it hands down the selections, and the manifest holds those in force as `defaultTags` and `excludedDefaultTags` |
 | `defaultPkgs` | a package set selection for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
 | `systems` | the systems that the per-system configurations nested in it are evaluated for, until a configuration nested in it states another list. Null when it states none |
 
