@@ -2289,8 +2289,8 @@ let
       && throws (core.pkgOverlaysFor [ { overlay = _final: _prev: { }; } ]);
 
     # Two entries with different origins under one key are refused when
-    # one of them is reached through an import cycle as well: the walk
-    # meets the second entry while the first is on its path.
+    # the walk meets the second entry through an import cycle, while the
+    # first entry is on its path.
     composeRefusesTwoEntriesUnderOneKeyThroughACycle =
       let
         overlay = _final: _prev: { };
@@ -5296,8 +5296,9 @@ let
         ];
       };
 
-    # A selection may name a registered lib overlay by its key, and the
-    # record holds that key, as it does for an entry.
+    # A selection may name a registered lib overlay by its key. The
+    # record lists that key, as it lists the key of an overlay selected
+    # as an entry.
     lifecycleLibOverlaySelectionByNameIsRecorded =
       let
         composed = core.mkLib {
