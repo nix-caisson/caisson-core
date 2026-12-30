@@ -3239,9 +3239,9 @@ let
 
         # The name of the pinned source `defaultEcosystemSrc` selects
         # for each ecosystem, or null where it returns a value it built
-        # in another way. An ecosystem whose entry is null has no
-        # source here and no name. Each name is read from the selection
-        # applied to the dependencies tagged with their names
+        # in another way. An ecosystem whose entry is null is left out,
+        # since that entry gives no source. Each name is read from the
+        # selection applied to the dependencies tagged with their names
         # (source-names.nix), so recording the names forces no
         # dependency the selection does not read.
         defaultEcosystemSrcNames =
