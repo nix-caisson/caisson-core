@@ -29,7 +29,7 @@ in
 {
   overlay = _final: prev: {
     caisson-core = (prev.caisson-core or { }) // {
-      functions = {
+      functions = ((prev.caisson-core or { }).functions or { }) // {
         inherit functionArgs setFunctionArgs;
       };
     };

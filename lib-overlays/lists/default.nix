@@ -44,7 +44,7 @@ in
 {
   overlay = _final: prev: {
     caisson-core = (prev.caisson-core or { }) // {
-      lists = {
+      lists = ((prev.caisson-core or { }).lists or { }) // {
         inherit
           init
           last
