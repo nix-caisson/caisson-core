@@ -6279,6 +6279,41 @@ let
       && r.meta.order == coreNames
       && builtins.attrNames r.lib.caisson-core == builtins.attrNames core;
 
+    # caisson-core's function sets merge over what an earlier overlay
+    # put under their names: an attribute that a keyed entry applied
+    # before them adds to each set stays beside the functions
+    # caisson-core ships.
+    lifecycleCoreFunctionSetsKeepEarlierAttributes =
+      let
+        sets = [
+          "attrsets"
+          "functions"
+          "lists"
+          "strings"
+        ];
+        extra = entry "test.extra" [ ] (
+          _final: prev: {
+            caisson-core =
+              (prev.caisson-core or { })
+              // builtins.listToAttrs (
+                builtins.map (name: {
+                  inherit name;
+                  value.extra = "kept";
+                }) sets
+              );
+          }
+        );
+        r = compose {
+          entries = [ extra ] ++ builtins.attrValues (core.coreEntries { dependencies = { }; });
+        };
+        cc = r.lib.caisson-core;
+      in
+      builtins.all (name: (cc.${name}.extra or null) == "kept") sets
+      && cc.attrsets ? genAttrs
+      && cc.functions ? setFunctionArgs
+      && cc.lists ? last
+      && cc.strings ? hasInfix;
+
     # `mkExtendedLib` composes lib overlay entries over the empty seed
     # and returns the library. It applies an entry after the entries
     # it imports, and a keyed entry that two imports share once. It

@@ -32,7 +32,7 @@ in
 {
   overlay = _final: prev: {
     caisson-core = (prev.caisson-core or { }) // {
-      strings = {
+      strings = ((prev.caisson-core or { }).strings or { }) // {
         inherit hasInfix;
       };
     };

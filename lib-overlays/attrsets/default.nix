@@ -31,7 +31,7 @@ in
 {
   overlay = _final: prev: {
     caisson-core = (prev.caisson-core or { }) // {
-      attrsets = {
+      attrsets = ((prev.caisson-core or { }).attrsets or { }) // {
         inherit filterAttrs genAttrs;
       };
     };
