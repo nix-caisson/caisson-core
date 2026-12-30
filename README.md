@@ -446,16 +446,13 @@ no list of kinds.
   copied to the store. In a read-only evaluation, such as
   `nix flake check --no-build`, Nix computes a store copy of a path
   without making it, and a read through that copy fails.
-- `mkSourceDir path` copies the directory to a separate store path,
-  named `<name>-source` after the directory. Each byte of the name
-  that a store path name may not hold is replaced with `-`, so a
-  non-ASCII character gives one `-` per byte. A store path name that
-  would begin with `.-` or `..-` has those dots replaced with `-`, and
-  the name is cut so that the store path name has at most 211 bytes.
-  A derivation that takes it as `src` depends on that directory
-  alone, and not on the whole tree it is in. A read-only evaluation
-  computes the copy, which only flows into derivations, so it
-  evaluates there too.
+- `mkSourceDir path` is the path itself, for a directory that a
+  derivation takes as input. A derivation that interpolates it, as
+  `src = lib.caisson.sourceDirs.rust-crates.app;` does, copies that
+  directory alone to the store, under the name of the directory. So
+  the derivation depends on that directory, and not on the whole tree
+  it is in. `lib.fileset.toSource` takes it as `root` and narrows it
+  to the files a build reads.
 - Both take a path and refuse any other value. Neither constructor
   filters files.
 - `mkLib` checks both registries, the local registrations and those
@@ -701,15 +698,41 @@ A `packages` that is not an attribute set, or a value that is
 neither a path nor a function, is refused where the entries are
 read, and the refusal names the argument.
 
-- `mkPackage { attrPath, package, project }` makes one entry:
-  `attrPath` as a list of strings, `package`, `file` (the path, or
-  null for a function), and `project`.
+A package file takes the closure as its first argument list, as a
+module or a package overlay file does, and returns the function that
+`callPackage` calls:
+
+```nix
+{ closure-lib, ... }:
+{ rustPlatform }:
+rustPlatform.buildRustPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = closure-lib.caisson.sourceDirs.rust-crates.app;
+  cargoLock.lockFile = closure-lib.caisson.sourceDirs.rust-crates.app + "/Cargo.lock";
+}
+```
+
+`closure-lib` is the library of the tree, bound when the file is
+read. It is no argument of `callPackage`, so `.override` cannot
+replace it, and `lib` is the `lib` of the package set. A file that
+reads neither `closure-lib` nor `mkPackage` starts with `{ ... }:`.
+
+- `mkPackage file` applies the closure,
+  `{ closure-lib, mkPackage, ... }`, to a package file, a path or the
+  function, and returns the function that `callPackage` calls. A file
+  without the closure layer is refused. A package file calls
+  `mkPackage` from its closure on another file to declare a
+  sub-package.
 - `mkPackages project registry` makes one entry per key, in the order
-  of the keys. A key is split on dots, and a segment written in
-  double quotes keeps its dots, so `nodePackages."hello.js"` is
-  `[ "nodePackages" "hello.js" ]`. A backslash in quotes escapes the
-  byte after it. A key with an empty unquoted segment or an open
-  quote is refused when its entry is read.
+  of the keys: `attrPath` as a list of strings, `package`, which is
+  `mkPackage` of the value, `file` (the path, or null for a
+  function), and `project`. A key is split on dots, and a segment
+  written in double quotes keeps its dots, so
+  `nodePackages."hello.js"` is `[ "nodePackages" "hello.js" ]`. A
+  backslash in quotes escapes the byte after it. A key with an empty
+  unquoted segment or an open quote is refused when its entry is
+  read.
 
 An entry holds no scope and no package set. caisson-core places
 nothing: the layer that builds package sets reads the entries.

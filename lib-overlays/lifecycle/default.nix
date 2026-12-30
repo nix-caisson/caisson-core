@@ -483,6 +483,90 @@ let
     in
     mkPkgOverlay;
 
+  /**
+    Build a composition-bound mkPackage, the package constructor. A
+    package file takes the closure attrset
+    `{ closure-lib, mkPackage, ... }:` as its first argument list, as a
+    module or package overlay file does, and returns the function
+    `callPackage` calls. `closure-lib` is bound when the file is read,
+    so it is no argument of `callPackage` and `.override` cannot
+    replace it. `mkPackage` in the closure makes a package of another
+    file, which a package file calls as a sub-package.
+
+    # Inputs
+
+    `finalLib`
+    : The composed fixpoint, bound lazily, which a package file
+      receives as `closure-lib`.
+
+    # Type
+
+    ```
+    mkPackageFor ::
+      { finalLib :: AttrSet } ->
+      Path | String | (AttrSet -> AttrSet -> Any) ->
+      AttrSet -> Any
+    ```
+
+    # Examples
+
+    ```nix
+    # packages/greet/package.nix
+    { closure-lib, ... }:
+    { writeShellScriptBin }:
+    writeShellScriptBin "greet" "echo ${closure-lib.my-project.greeting "world"}"
+
+    # the function that `callPackage` calls
+    lib.caisson-core.mkPackage ./packages/greet/package.nix
+    ```
+  */
+  mkPackageFor =
+    {
+      finalLib,
+    }:
+    let
+      mkPackage =
+        freeformPackage:
+        let
+          requiresImport = (builtins.isPath freeformPackage) || (builtins.isString freeformPackage);
+          provenance =
+            if requiresImport then
+              "In package imported from `${builtins.toString freeformPackage}`.\n"
+            else
+              "";
+          reified = if requiresImport then builtins.import freeformPackage else freeformPackage;
+          applied =
+            if builtins.isFunction reified then
+              applyToClosure {
+                kind = "package";
+                pattern = "{ closure-lib, mkPackage, ... }";
+                inherit provenance;
+                returns = "the function `callPackage` calls";
+                closure = {
+                  closure-lib = finalLib;
+                  inherit mkPackage;
+                };
+              } reified
+            else
+              builtins.throw ''
+                ${provenance}mkPackage expects a function taking the closure attrset
+                (`{ closure-lib, mkPackage, ... }:`) as its first arg list, but got a
+                ${builtins.typeOf reified}.
+              '';
+        in
+        if builtins.isFunction applied then
+          applied
+        else
+          builtins.throw ''
+            ${provenance}After the closure arg list, a package is the function `callPackage`
+            calls, such as `{ stdenv, fetchurl }: stdenv.mkDerivation { … }`. Got a
+            ${builtins.typeOf applied} instead. A package file starts with the closure
+            arg list: `{ closure-lib, ... }: { stdenv, fetchurl }: …`, or `{ ... }:` where
+            it reads neither `closure-lib` nor `mkPackage`.
+          '';
+    in
+    mkPackage;
+
   # The package overlays a selection applies, in order, as the list of
   # overlays to hand a package set: the selection walked by `compose`,
   # the walk a lib overlay selection takes, read from its `meta` so
@@ -3473,7 +3557,8 @@ let
               }.
             ''
           else
-            (builtins.import ../readers/packages.nix).mkPackages name rawPackages;
+            (builtins.import ../readers/packages.nix).entriesOf registrationConstructors.mkPackage name
+              rawPackages;
 
         # The configurations of this tree, keyed by module class then
         # name (`configs/<class>/<name>` on disk): the modules a top
@@ -3876,6 +3961,9 @@ let
           mkPkgOverlay = mkPkgOverlayFor {
             inherit finalLib;
           };
+          mkPackage = mkPackageFor {
+            inherit finalLib;
+          };
         };
 
         # A stage's manifest enters its lib through composition, as a
@@ -4267,6 +4355,9 @@ in
       mkConfiguration = mkConfigurationFor final;
       finalizeTop = finalizeTopFor final;
       mkPkgOverlay = mkPkgOverlayFor {
+        finalLib = final;
+      };
+      mkPackage = mkPackageFor {
         finalLib = final;
       };
       mkModule = mkModuleForComposition {

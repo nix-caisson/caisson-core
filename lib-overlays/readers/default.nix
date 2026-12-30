@@ -51,17 +51,16 @@
 #
 # The package entries, from packages.nix, which mkLib also imports:
 #
-#   mkPackage { attrPath, package, project }
-#                              one package entry: the package.nix of a
-#                              package, its attribute path as a list,
-#                              the file it was read from and the
-#                              project that registers it.
 #   mkPackages project registry
 #                              the entries of a `packages` registry,
 #                              an attribute set from attribute path,
-#                              written in Nix syntax, to package.nix:
-#                              `mkPackage` of each, in the order of the
-#                              keys.
+#                              written in Nix syntax, to package.nix,
+#                              in the order of the keys. Each entry
+#                              holds the attribute path as a list,
+#                              `caisson-core.mkPackage` of the library
+#                              applied to the package.nix, the file it
+#                              was read from, and the project that
+#                              registers it.
 #
 # The entry constructors of the two directory registries:
 #
@@ -74,18 +73,14 @@
 #                              `nix flake check --no-build`, computes a
 #                              store copy without making it, and a
 #                              read through that copy fails.
-#   mkSourceDir ./dir          the directory copied to a separate store
-#                              path, named `<name>-source` after the
-#                              directory, so a derivation that takes it
-#                              as `src` depends on that directory alone
-#                              and not on the whole tree it is in. Each
-#                              byte of the name that a store path name
-#                              may not hold is replaced with `-`, a
-#                              store path name that would begin with
-#                              `.-` or `..-` has those dots replaced
-#                              with `-`, and the name is cut to the 211
-#                              bytes a store path name may have
-#                              (`sourceStoreNameOf`).
+#   mkSourceDir ./dir          the path itself, for a directory a
+#                              derivation takes as input. A derivation
+#                              that interpolates it copies that
+#                              directory alone to the store, named
+#                              after the directory, so it depends on
+#                              that directory and not on the whole tree
+#                              it is in. `lib.fileset` narrows it
+#                              further.
 #
 # Neither constructor filters files. mkLib checks the kinds and the
 # entries of both registries, local and contributed: each kind is an
@@ -270,54 +265,7 @@ let
 
   mkEvalDataDir = path: dataDirPath "mkEvalDataDir" "./eval-data-dirs/ssh-keys/admins" path;
 
-  # The name of the store path of a source directory: the name of the
-  # directory, less the hash where the directory is a store path itself,
-  # such as the root of a flake.
-  sourceNameOf =
-    path:
-    let
-      string = builtins.toString path;
-      base = builtins.baseNameOf string;
-      hashLength = 33;
-    in
-    if builtins.dirOf string == builtins.storeDir && builtins.stringLength base > hashLength then
-      builtins.substring hashLength (builtins.stringLength base - hashLength) base
-    else
-      base;
-
-  # The name of the store path of a source directory named `name`,
-  # `<name>-source`: each byte of `name` outside the bytes a store path
-  # name may hold replaced with `-`, and the leading dots replaced with
-  # `-` where the name would begin with `.-` or `..-`, which a store
-  # path name may not. `name` is cut so that the store path name has at
-  # most the 211 bytes a store path name may have.
-  sourceStoreNameOf =
-    name:
-    let
-      replaced = builtins.concatStringsSep "" (
-        builtins.map (part: if builtins.isList part then "-" else part) (
-          builtins.split "[^A-Za-z0-9+._?=-]" (builtins.substring 0 204 name)
-        )
-      );
-      named = "${replaced}-source";
-      leading = builtins.match "(\\.\\.?)(-.*)" named;
-    in
-    if leading == null then
-      named
-    else
-      builtins.replaceStrings [ "." ] [ "-" ] (builtins.head leading) + builtins.elemAt leading 1;
-
-  # A source directory registers under the name of its directory, and
-  # its store path is named from that name.
-  mkSourceDir =
-    path:
-    let
-      checked = dataDirPath "mkSourceDir" "./source-dirs/crates/app" path;
-    in
-    builtins.path {
-      path = checked;
-      name = sourceStoreNameOf (sourceNameOf checked);
-    };
+  mkSourceDir = path: dataDirPath "mkSourceDir" "./source-dirs/crates/app" path;
 
   mkEvalDataDirs = lib: dir: dataDirsOf "mkEvalDataDirs" lib.caisson-core.mkEvalDataDir dir;
 
@@ -359,10 +307,7 @@ in
         mkEvalDataDir
         mkSourceDir
         ;
-      inherit (packages)
-        mkPackage
-        mkPackages
-        ;
+      mkPackages = packages.entriesOf final.caisson-core.mkPackage;
     };
   };
 }

@@ -1750,40 +1750,30 @@ let
       && (import (registry.ssh-keys.linked + "/flake.nix")) ? outputs;
 
     # `mkSourceDirs` reads the same layout, and each entry is the
-    # directory copied to a store path of its own, `<name>-source`.
-    readersMkSourceDirsCopiesEachEntry =
+    # directory as a path, which a derivation that interpolates it
+    # copies alone.
+    readersMkSourceDirsGivesEachEntryAsAPath =
       let
         registry = core.mkSourceDirs ./fixtures/data-dirs;
         admins = registry.ssh-keys.admins;
       in
-      builtins.isString admins
-      && builtins.hasContext admins
-      &&
-        admins == builtins.path {
-          path = ./fixtures/data-dirs/ssh-keys/admins;
-          name = "admins-source";
-        }
-      && builtins.match ".*-admins-source" admins != null
+      builtins.isPath admins
+      && admins == ./fixtures/data-dirs/ssh-keys/admins
+      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}-admins" "${admins}" != null
       && builtins.readFile (admins + "/key.pub") == "ssh-ed25519 AAAA admin\n";
 
-    # A source directory whose name holds bytes a store path name may
-    # not hold keeps its name in the registry, and its store path is
-    # named with each such byte replaced with `-`. A name that would
-    # begin the store path name with `.-` has its leading dot replaced
-    # too.
-    readersMkSourceDirsNamesTheStorePath =
+    # A source directory keeps its name in the registry, whatever bytes
+    # it holds.
+    readersMkSourceDirsKeepTheDirectoryName =
       let
         registry = core.mkSourceDirs ./fixtures/source-dir-names;
-        spaced = registry.crates."has space&more";
-        dotted = registry.crates.".-dotted";
       in
       builtins.attrNames registry.crates == [
         ".-dotted"
         "has space&more"
       ]
-      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}-has-space-more-source" spaced != null
-      && builtins.readFile (spaced + "/main.rs") == "fn main() {}\n"
-      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}---dotted-source" dotted != null;
+      && registry.crates."has space&more" == ./fixtures/source-dir-names/crates + "/has space&more"
+      && builtins.readFile (registry.crates."has space&more" + "/main.rs") == "fn main() {}\n";
 
     # The constructors take a path, and refuse anything else.
     readersDataDirConstructorsTakeAPath =
@@ -1811,7 +1801,7 @@ let
       }
       && listed sourceDirs == listed evalDataDirs
       && evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs-stray/ssh-keys/admins
-      && builtins.isString sourceDirs.ssh-keys.admins
+      && sourceDirs.ssh-keys.admins == ./fixtures/data-dirs-stray/ssh-keys/admins
       && throws evalDataDirs."README.md"."README.md"
       && throws evalDataDirs.ssh-keys."notes.md"
       && throws sourceDirs."README.md"."README.md"
@@ -1852,7 +1842,7 @@ let
         given = manifestOf {
           ssh-keys = {
             admins = core.mkEvalDataDir ./fixtures/data-dirs/ssh-keys/admins;
-            copied = core.mkSourceDir ./fixtures/data-dirs/ssh-keys/admins;
+            copied = builtins.path { path = ./fixtures/data-dirs/ssh-keys/admins; };
             number = 3;
             plain = "/data/ssh-keys/admins";
           };
@@ -2043,10 +2033,7 @@ let
       && registered.pkgOverlays.default.origin == toString ./fixtures/default-dirs/pkg-overlays/default
       && registered.evalDataDirs.flake-pins.dev == ./fixtures/default-dirs/eval-data-dirs/flake-pins/dev
       &&
-        registered.sourceDirs.rust-crates.app == builtins.path {
-          path = ./fixtures/default-dirs/source-dirs/rust-crates/app;
-          name = "app-source";
-        }
+        registered.sourceDirs.rust-crates.app == ./fixtures/default-dirs/source-dirs/rust-crates/app
       && byDirs.fromDefaultDirs
       &&
         (applyPkgOverlays (core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]))
@@ -2130,7 +2117,7 @@ let
     # quotes escapes the byte after it.
     packagesEntriesReadQuotedSegments =
       let
-        file = ./fixtures/default-dirs;
+        file = ./fixtures/packages/package.nix;
         entries = core.mkPackages "probe" {
           topside = file;
           "kdePackages.qtTopside" = file;
@@ -2164,7 +2151,7 @@ let
     packagesMalformedKeysAreRefused =
       let
         attrPathOf =
-          key: (builtins.head (core.mkPackages null { ${key} = ./fixtures/default-dirs; })).attrPath;
+          key: (builtins.head (core.mkPackages null { ${key} = ./fixtures/packages/package.nix; })).attrPath;
       in
       throws (attrPathOf "a..b")
       && throws (attrPathOf ''a."b'')
@@ -2186,7 +2173,7 @@ let
           dependencies = { };
           name = "probe";
           packages = {
-            hello = ./fixtures/default-dirs;
+            hello = ./fixtures/packages/package.nix;
             "kdePackages.qtProbe" = _: null;
           };
           # The function of a registry argument reads the entries from
@@ -2213,6 +2200,42 @@ let
       && (manifest.pkgOverlays.probe.overlay { } { }).seen == 2
       && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
 
+    # A package file takes the closure as its first argument list and
+    # returns the function `callPackage` calls. `closure-lib` is the
+    # library of the project, bound when the file is read, so it is no
+    # argument of that function, and `mkPackage` in the closure makes a
+    # sub-package. A file without the closure layer is refused.
+    lifecyclePackagesTakeTheClosure =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe";
+          packages = {
+            greet =
+              { closure-lib, mkPackage, ... }:
+              {
+                greeting ? "hello",
+              }:
+              {
+                inherit greeting;
+                entries = builtins.length closure-lib.caisson-core.libManifest.packages;
+                sub = mkPackage ({ ... }: { name }: name);
+              };
+            bare = { writeText }: writeText;
+          };
+        };
+        entries = composed.caisson-core.libManifest.packages;
+        greet = (builtins.elemAt entries 1).package;
+        bare = (builtins.elemAt entries 0).package;
+        called = greet { };
+      in
+      builtins.functionArgs greet == { greeting = true; }
+      && called.greeting == "hello"
+      && called.entries == 2
+      && builtins.functionArgs called.sub == { name = false; }
+      && called.sub { name = "sub"; } == "sub"
+      && throws bare;
+
     # `packages` that is not an attribute set of package.nix files is
     # refused, naming the argument.
     lifecyclePackagesRefused =
@@ -2226,14 +2249,14 @@ let
       in
       throws (manifestOf [ ]).packages
       && throws (manifestOf { a = 1; }).packages
-      && !(throws (manifestOf { a = ./fixtures/default-dirs; }).packages);
+      && !(throws (manifestOf { a = ./fixtures/packages/package.nix; }).packages);
 
     # `conventions` fills `packages` where the call leaves it out, the
     # call wins where it gives it, and a `conventions` without the
     # field gives no packages.
     lifecyclePackagesFromConventions =
       let
-        withPackages = _path: { packages.fromConventions = ./fixtures/default-dirs; };
+        withPackages = _path: { packages.fromConventions = ./fixtures/packages/package.nix; };
         without = path: { modules = lib: lib.caisson-core.mkModules (path + "/modules"); };
         attrPathsOf =
           args:
@@ -2241,7 +2264,7 @@ let
             (core.mkLib (
               {
                 dependencies = { };
-                root = rootAt ./fixtures/default-dirs;
+                root = rootAt ./fixtures/packages/package.nix;
               }
               // args
             )).caisson-core.libManifest.packages;
@@ -2250,7 +2273,7 @@ let
       &&
         attrPathsOf {
           conventions = withPackages;
-          packages.fromTheCall = ./fixtures/default-dirs;
+          packages.fromTheCall = ./fixtures/packages/package.nix;
         } == [ [ "fromTheCall" ] ]
       && attrPathsOf { conventions = without; } == [ ];
 

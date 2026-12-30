@@ -2,8 +2,8 @@
 #
 # Package entries: what mkLib makes of its `packages` registry. An
 # entry is one package of the project, with its attribute path as a
-# list, the `package.nix` it is called from, and the project that
-# registers it. An entry holds nothing about scopes or package sets:
+# list, the function `callPackage` calls, the `package.nix` it was
+# read from, and the project that registers it. An entry holds nothing about scopes or package sets:
 # an integration that builds package sets places the entries.
 #
 # It uses builtins only, and mkLib imports it by path.
@@ -114,123 +114,40 @@ let
       final.segments ++ [ final.current ];
 
   /**
-    One package entry: the package's `package.nix` (a path, or the
-    function itself), its attribute path as a list, the file it was
-    read from, and the project that registers it. An entry holds no
-    scope, lookup or package set; whatever places packages reads it.
+    The package entries of a `packages` registry, one per attribute, in
+    the order of the keys. Each key is the attribute path of a package
+    written in Nix syntax (`attrPathOf`), and each value is its
+    `package.nix`. An entry holds the attribute path as a list, the
+    function `callPackage` calls, which `mkPackage` makes of the value,
+    the file it was read from, and the project that registers it. An
+    entry holds no scope, lookup or package set; whatever places
+    packages reads it.
 
     # Inputs
 
-    `attrPath`
-
-    : The attribute path of the package, a non-empty list of strings,
-      such as `[ "kdePackages" "qtTopside" ]`.
-
-    `package`
-
-    : The `package.nix` of the package, as `callPackage` takes it: a
-      path, or the function.
+    `mkPackage`
+    : The package constructor of the library the packages belong to,
+      which applies the closure to a package file.
 
     `project`
-
-    : The name of the project that registers the package, or null.
-
-    # Type
-
-    ```
-    mkPackage ::
-      {
-        attrPath :: [ String ],
-        package :: Path | (AttrSet -> Any),
-        project :: String | Null,
-      } ->
-      {
-        _type :: String,
-        attrPath :: [ String ],
-        package :: Path | (AttrSet -> Any),
-        file :: Path | String | Null,
-        project :: String | Null,
-      }
-    ```
-
-    # Examples
-
-    ```nix
-    mkPackage {
-      attrPath = [ "topside" ];
-      package = ./packages/topside/package.nix;
-      project = "topside";
-    }
-    => {
-      _type = "caisson-package";
-      attrPath = [ "topside" ];
-      package = ./packages/topside/package.nix;
-      file = ./packages/topside/package.nix;
-      project = "topside";
-    }
-    ```
-  */
-  mkPackage =
-    {
-      attrPath,
-      package,
-      project,
-    }:
-    if !builtins.isList attrPath || attrPath == [ ] || !builtins.all builtins.isString attrPath then
-      builtins.throw ''
-        caisson-core.mkPackage expects `attrPath` to be a non-empty list of strings, such as
-        `[ "kdePackages" "qtTopside" ]`, but got ${
-          if builtins.isList attrPath then
-            "a list that is empty or holds a non-string"
-          else
-            "a ${builtins.typeOf attrPath}"
-        }.
-      ''
-    else if !(builtins.isPath package || builtins.isString package || builtins.isFunction package) then
-      builtins.throw ''
-        caisson-core.mkPackage expects `package` for `${builtins.concatStringsSep "." attrPath}` to be
-        the package.nix of the package, a path or a function, but got a ${builtins.typeOf package}.
-      ''
-    else if !(project == null || builtins.isString project) then
-      builtins.throw ''
-        caisson-core.mkPackage expects `project` to be the name of a project or null, but got a
-        ${builtins.typeOf project}.
-      ''
-    else
-      {
-        _type = "caisson-package";
-        inherit attrPath package project;
-        file = if builtins.isFunction package then null else package;
-      };
-
-  /**
-    The package entries of a `packages` registry, one `mkPackage` per
-    attribute, in the order of the keys. Each key is the attribute
-    path of a package written in Nix syntax (`attrPathOf`), and each
-    value is its `package.nix`.
-
-    # Inputs
-
-    `project`
-
     : The name of the project that registers the packages, or null.
 
     `registry`
-
     : The `packages` registry: an attribute set from attribute path
       to `package.nix`.
 
     # Type
 
     ```
-    mkPackages ::
+    entriesOf ::
+      (Path | String | (AttrSet -> AttrSet -> Any) -> AttrSet -> Any) ->
       String | Null ->
       AttrSet ->
       [
         {
           _type :: String,
           attrPath :: [ String ],
-          package :: Path | (AttrSet -> Any),
+          package :: AttrSet -> Any,
           file :: Path | String | Null,
           project :: String | Null,
         }
@@ -240,28 +157,22 @@ let
     # Examples
 
     ```nix
-    mkPackages "topside" {
-      topside = ./packages/topside/package.nix;
+    entriesOf lib.caisson-core.mkPackage "topside" {
       "kdePackages.qtTopside" = ./packages/kdePackages.qtTopside/package.nix;
     }
     => [
       {
+        _type = "caisson-package";
         attrPath = [ "kdePackages" "qtTopside" ];
-        package = ./packages/kdePackages.qtTopside/package.nix;
+        package = <the function package.nix returns>;
+        file = ./packages/kdePackages.qtTopside/package.nix;
         project = "topside";
-        # …
-      }
-      {
-        attrPath = [ "topside" ];
-        package = ./packages/topside/package.nix;
-        project = "topside";
-        # …
       }
     ]
     ```
   */
-  mkPackages =
-    project: registry:
+  entriesOf =
+    mkPackage: project: registry:
     if !builtins.isAttrs registry then
       builtins.throw ''
         caisson-core.mkPackages expects the `packages` registry to be an attribute set from
@@ -271,14 +182,19 @@ let
     else
       builtins.map (
         key:
-        mkPackage {
+        let
+          value = registry.${key};
+        in
+        {
+          _type = "caisson-package";
           attrPath = attrPathOf "the key of a package in `packages`" key;
-          package = registry.${key};
+          package = mkPackage value;
+          file = if builtins.isFunction value then null else value;
           inherit project;
         }
       ) (builtins.attrNames registry);
 
 in
 {
-  inherit attrPathOf mkPackage mkPackages;
+  inherit attrPathOf entriesOf;
 }
