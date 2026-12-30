@@ -101,7 +101,8 @@ core.resolve {
 ```
 
 Priority is explicit argument, then declared default, then the
-dependency with exactly the declared name. A full miss returns `null`; `resolve`
+dependency with exactly the declared name. A null explicit argument
+or a null default gives no source, and the next layer is used. A full miss returns `null`; `resolve`
 can never throw or format an error message, because interpreting a
 miss is deliberately the calling layer's job.
 
@@ -1012,7 +1013,7 @@ as `forDirectChildren`.
   configuration evaluated per system there, or a configuration
   declared in a structural configuration beneath it.
 - It is placed in `defaultModuleImports.C` after the inherited
-  selections and the nearest additions, with its `level`, its `file`
+  selections and the nearest additions, with its `level`, its `file`,
   and `direct = true`. The additions that pass through structural
   configurations come first, those from further up first, then
   those a structural configuration gives itself.
