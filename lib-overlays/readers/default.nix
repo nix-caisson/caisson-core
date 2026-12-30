@@ -37,30 +37,36 @@
 #                              `caisson-core.mkSourceDir` of the
 #                              library, applied to the directory of the
 #                              entry.
+#   mkPackages ./packages      reads <dir>/<attr.path>/package.nix into
+#                              the package entries mkLib takes as
+#                              `packages`, in the order of the
+#                              directory names. The directory name is
+#                              the attribute path written in Nix
+#                              syntax, so a segment that holds a dot is
+#                              quoted (`nodePackages."foo.js"`). Each
+#                              entry holds the attribute path as a
+#                              list, `caisson-core.mkPackage` of the
+#                              library applied to the package.nix, the
+#                              file, and the `name` the manifest of the
+#                              library records, or null.
+#   mkShardedPackages ./packages
+#                              reads <dir>/<shard>/<attr.path>/package.nix,
+#                              sharded as nixpkgs' by-name is, into the
+#                              same entries. The shard is not checked:
+#                              a package under the wrong shard is read
+#                              under its directory name all the same.
 #   defaultDirs ./.            gives, for the path of a root, the mkLib
 #                              arguments `modules`, `configs`,
 #                              `libOverlays`, `pkgOverlays`,
-#                              `evalDataDirs` and `sourceDirs`, each
-#                              the reader above applied to the
-#                              directory of that name under the path
-#                              (`modules`, `configs`, `lib-overlays`,
-#                              `pkg-overlays`, `eval-data-dirs`,
-#                              `source-dirs`). It is a `conventions`
-#                              for mkLib, which calls it with the
-#                              `path` of its `root`.
-#
-# The package entries, from packages.nix, which mkLib also imports:
-#
-#   mkPackages project registry
-#                              the entries of a `packages` registry,
-#                              an attribute set from attribute path,
-#                              written in Nix syntax, to package.nix,
-#                              in the order of the keys. Each entry
-#                              holds the attribute path as a list,
-#                              `caisson-core.mkPackage` of the library
-#                              applied to the package.nix, the file it
-#                              was read from, and the project that
-#                              registers it.
+#                              `evalDataDirs`, `sourceDirs` and
+#                              `packages`, each the reader above
+#                              applied to the directory of that name
+#                              under the path (`modules`, `configs`,
+#                              `lib-overlays`, `pkg-overlays`,
+#                              `eval-data-dirs`, `source-dirs`,
+#                              `packages`); `packages` is `mkPackages`.
+#                              It is a `conventions` for mkLib, which
+#                              calls it with the `path` of its `root`.
 #
 # The entry constructors of the two directory registries:
 #
@@ -101,8 +107,11 @@
 # have the same two levels, with a kind in place of a class: caisson-core
 # keeps no list of kinds, and an entry is any directory, or a symlink to
 # one, whatever it holds. A stray entry at either level is listed and
-# throws when it is read, as in a modules directory. A tree with another
-# layout registers by hand.
+# throws when it is read, as in a modules directory. The packages
+# readers differ: an entry is a directory named after an attribute
+# path, a file beside the entries is not listed, and a directory
+# without a package.nix fails where its package is called
+# (packages.nix). A tree with another layout registers by hand.
 { ... }:
 let
 
@@ -267,6 +276,25 @@ let
     lib: dir:
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
+  # The name of the project of a library, as its manifest records it;
+  # null for a library without one.
+  projectOf =
+    lib:
+    let
+      manifest = lib.caisson-core.libManifest or null;
+    in
+    if builtins.isAttrs manifest then manifest.name or null else null;
+
+  mkPackages =
+    lib: dir:
+    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (packages.packageFilesIn dir);
+
+  mkShardedPackages =
+    lib: dir:
+    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (
+      packages.shardedPackageFilesIn dir
+    );
+
   # The mkLib arguments that the layout ties to a directory under
   # `root`, the path of a root. Each takes its reader from the library
   # mkLib hands it, as a call site written by hand does.
@@ -277,6 +305,7 @@ let
     pkgOverlays = lib: lib.caisson-core.mkPkgOverlays (root + "/pkg-overlays");
     evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs (root + "/eval-data-dirs");
     sourceDirs = lib: lib.caisson-core.mkSourceDirs (root + "/source-dirs");
+    packages = lib: lib.caisson-core.mkPackages (root + "/packages");
   };
 
 in
@@ -290,12 +319,13 @@ in
       mkPkgOverlays = mkPkgOverlays final;
       mkEvalDataDirs = mkEvalDataDirs final;
       mkSourceDirs = mkSourceDirs final;
+      mkPackages = mkPackages final;
+      mkShardedPackages = mkShardedPackages final;
       inherit
         defaultDirs
         mkEvalDataDir
         mkSourceDir
         ;
-      mkPackages = packages.entriesOf final.caisson-core.mkPackage;
     };
   };
 }

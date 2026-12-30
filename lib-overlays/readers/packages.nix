@@ -1,12 +1,19 @@
 # SPDX-License-Identifier: MIT
 #
-# Package entries: what mkLib makes of its `packages` registry. An
-# entry is one package of the project, with its attribute path as a
-# list, the function `callPackage` calls, the `package.nix` it was
-# read from, and the project that registers it. An entry holds nothing about scopes or package sets:
-# an integration that builds package sets places the entries.
+# Package entries, which the packages readers make of a packages
+# directory. An entry is one package of the project, with its
+# attribute path as a list, the function `callPackage` calls, the
+# `package.nix` it was read from, and the project that registers it.
+# An entry holds nothing about scopes or package sets: an integration
+# that builds package sets places the entries.
 #
-# It uses builtins only, and mkLib imports it by path.
+# The readers list the directories at a fixed depth and build the
+# path of the package.nix in each, so a directory without one fails
+# where its package is called. A file at that depth is not a package
+# and is not listed. A directory that does not exist holds no
+# packages.
+#
+# It uses builtins only.
 let
 
   /**
@@ -113,34 +120,66 @@ let
     else
       final.segments ++ [ final.current ];
 
+  # The names of the directories in `dir`, a symlink to one included;
+  # none where `dir` does not exist.
+  directoriesIn =
+    dir:
+    if !builtins.pathExists dir then
+      [ ]
+    else
+      let
+        entries = builtins.readDir dir;
+      in
+      builtins.filter (name: entries.${name} == "directory" || entries.${name} == "symlink") (
+        builtins.attrNames entries
+      );
+
+  # `dir/<name>/package.nix` for each directory `name` in `dir`, by name.
+  packageFilesIn =
+    dir:
+    builtins.listToAttrs (
+      builtins.map (name: {
+        inherit name;
+        value = dir + "/${name}/package.nix";
+      }) (directoriesIn dir)
+    );
+
+  # `packageFilesIn` of each shard of `dir`, joined.
+  shardedPackageFilesIn =
+    dir:
+    builtins.foldl' (files: shard: files // packageFilesIn (dir + "/${shard}")) { } (
+      directoriesIn dir
+    );
+
   /**
-    The package entries of a `packages` registry, one per attribute, in
+    The package entries of a set of package files, one per attribute, in
     the order of the keys. Each key is the attribute path of a package
     written in Nix syntax (`attrPathOf`), and each value is its
     `package.nix`. An entry holds the attribute path as a list, the
-    function `callPackage` calls, which `mkPackage` makes of the value,
-    the file it was read from, and the project that registers it. An
-    entry holds no scope, lookup or package set; whatever places
-    packages reads it.
+    function `callPackage` calls, which `mkPackage` makes of the file,
+    the file, and the project that registers it. An entry holds no
+    scope, lookup or package set; whatever places packages reads it.
 
     # Inputs
 
     `mkPackage`
+
     : The package constructor of the library the packages belong to,
       which applies the closure to a package file.
 
     `project`
+
     : The name of the project that registers the packages, or null.
 
-    `registry`
-    : The `packages` registry: an attribute set from attribute path
-      to `package.nix`.
+    `files`
+
+    : An attribute set from attribute path to `package.nix`.
 
     # Type
 
     ```
     entriesOf ::
-      (Path | String | (AttrSet -> AttrSet -> Any) -> AttrSet -> Any) ->
+      (Path -> AttrSet -> Any) ->
       String | Null ->
       AttrSet ->
       [
@@ -148,7 +187,7 @@ let
           _type :: String,
           attrPath :: [ String ],
           package :: AttrSet -> Any,
-          file :: Path | String | Null,
+          file :: Path,
           project :: String | Null,
         }
       ]
@@ -172,29 +211,21 @@ let
     ```
   */
   entriesOf =
-    mkPackage: project: registry:
-    if !builtins.isAttrs registry then
-      builtins.throw ''
-        caisson-core.mkPackages expects the `packages` registry to be an attribute set from
-        attribute path to package.nix, such as
-        `{ topside = ./packages/topside/package.nix; }`, but got a ${builtins.typeOf registry}.
-      ''
-    else
-      builtins.map (
-        key:
-        let
-          value = registry.${key};
-        in
-        {
-          _type = "caisson-package";
-          attrPath = attrPathOf "the key of a package in `packages`" key;
-          package = mkPackage value;
-          file = if builtins.isFunction value then null else value;
-          inherit project;
-        }
-      ) (builtins.attrNames registry);
+    mkPackage: project: files:
+    builtins.map (key: {
+      _type = "caisson-package";
+      attrPath = attrPathOf "the directory of a package" key;
+      package = mkPackage files.${key};
+      file = files.${key};
+      inherit project;
+    }) (builtins.attrNames files);
 
 in
 {
-  inherit attrPathOf entriesOf;
+  inherit
+    attrPathOf
+    entriesOf
+    packageFilesIn
+    shardedPackageFilesIn
+    ;
 }

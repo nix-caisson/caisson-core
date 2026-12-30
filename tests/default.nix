@@ -1988,6 +1988,7 @@ let
           pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./fixtures/default-dirs/pkg-overlays;
           evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/default-dirs/eval-data-dirs;
           sourceDirs = lib: lib.caisson-core.mkSourceDirs ./fixtures/default-dirs/source-dirs;
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/default-dirs/packages;
         };
         modulesOf = builtins.mapAttrs (
           _class:
@@ -2015,6 +2016,9 @@ let
             libOverlays = overlaysOf manifest.libOverlays;
             pkgOverlays = overlaysOf manifest.pkgOverlays;
             inherit (manifest) evalDataDirs sourceDirs;
+            packages = builtins.map (entry: {
+              inherit (entry) attrPath file project;
+            }) manifest.packages;
           };
         registered = registries byDirs;
       in
@@ -2023,6 +2027,7 @@ let
         "evalDataDirs"
         "libOverlays"
         "modules"
+        "packages"
         "pkgOverlays"
         "sourceDirs"
       ]
@@ -2034,6 +2039,14 @@ let
       && registered.evalDataDirs.flake-pins.dev == ./fixtures/default-dirs/eval-data-dirs/flake-pins/dev
       &&
         registered.sourceDirs.rust-crates.app == ./fixtures/default-dirs/source-dirs/rust-crates/app
+      &&
+        registered.packages == [
+          {
+            attrPath = [ "hello" ];
+            file = ./fixtures/default-dirs/packages/hello/package.nix;
+            project = null;
+          }
+        ]
       && byDirs.fromDefaultDirs
       &&
         (applyPkgOverlays (core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]))
@@ -2111,26 +2124,21 @@ let
       && manifest.configs == { }
       && manifest.root.path == ./fixtures/default-dirs;
 
-    # `mkPackages` makes one entry per key of a `packages` registry, in
-    # the order of the keys, with the key read as an attribute path in
-    # Nix syntax: a quoted segment keeps its dot, and a backslash in
-    # quotes escapes the byte after it.
-    packagesEntriesReadQuotedSegments =
+    # `mkPackages` reads a packages directory into one entry per
+    # directory, in the order of the names, with the name read as an
+    # attribute path in Nix syntax, a quoted segment keeping its dot,
+    # and leaves out a file beside them. `mkShardedPackages` reads the
+    # directories one level down. A directory that does not exist
+    # holds no packages. The entries of a library without a project
+    # name have a null project.
+    packagesReadersReadTheLayout =
       let
-        file = ./fixtures/packages/package.nix;
-        entries = core.mkPackages "probe" {
-          topside = file;
-          "kdePackages.qtTopside" = file;
-          ${''nodePackages."foo.js"''} = file;
-          ${''a."b\"c".d''} = file;
-        };
+        flatDir = ./fixtures/packages/flat;
+        shardedDir = ./fixtures/packages/sharded;
+        flat = core.mkPackages flatDir;
+        sharded = core.mkShardedPackages shardedDir;
       in
-      builtins.map (entry: entry.attrPath) entries == [
-        [
-          "a"
-          "b\"c"
-          "d"
-        ]
+      builtins.map (entry: entry.attrPath) flat == [
         [
           "kdePackages"
           "qtTopside"
@@ -2141,19 +2149,34 @@ let
         ]
         [ "topside" ]
       ]
-      && builtins.all (
-        entry: entry.project == "probe" && entry.file == file && entry._type == "caisson-package"
-      ) entries;
+      && builtins.map (entry: entry.file) flat == [
+        (flatDir + "/kdePackages.qtTopside/package.nix")
+        (flatDir + ''/nodePackages."foo.js"/package.nix'')
+        (flatDir + "/topside/package.nix")
+      ]
+      && builtins.all (entry: entry.project == null && entry._type == "caisson-package") flat
+      && builtins.map (entry: entry.file) sharded == [
+        (shardedDir + "/zz/hello/package.nix")
+        (shardedDir + "/qt/kdePackages.qtTopside/package.nix")
+        (shardedDir + "/to/topside/package.nix")
+      ]
+      && core.mkPackages ./fixtures/packages/absent == [ ]
+      && core.mkShardedPackages ./fixtures/packages/absent == [ ];
 
-    # A key that is not an attribute path is refused when its entry is
-    # read: an empty segment, a quote left open, or text after a closing
-    # quote.
-    packagesMalformedKeysAreRefused =
+    # An attribute path in Nix syntax: a quoted segment keeps its dot,
+    # and a backslash in quotes escapes the byte after it. An empty
+    # segment, a quote left open, or text after a closing quote is
+    # refused.
+    packagesAttrPathsReadNixSyntax =
       let
-        attrPathOf =
-          key: (builtins.head (core.mkPackages null { ${key} = ./fixtures/packages/package.nix; })).attrPath;
+        attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the directory of a package";
       in
-      throws (attrPathOf "a..b")
+      attrPathOf ''a."b\"c".d'' == [
+        "a"
+        "b\"c"
+        "d"
+      ]
+      && throws (attrPathOf "a..b")
       && throws (attrPathOf ''a."b'')
       && throws (attrPathOf ''"a"b'')
       && throws (attrPathOf ".a")
@@ -2164,7 +2187,7 @@ let
           "a"
         ];
 
-    # mkLib records the entries of its `packages` registry in the
+    # mkLib records the entries its `packages` registry returns in the
     # manifest of every stage, each with the project's name, and a call
     # without `packages` records none.
     lifecyclePackagesInTheManifest =
@@ -2172,10 +2195,7 @@ let
         composed = core.mkLib {
           dependencies = { };
           name = "probe";
-          packages = {
-            hello = ./fixtures/packages/package.nix;
-            "kdePackages.qtProbe" = _: null;
-          };
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat;
           # The function of a registry argument reads the entries from
           # the lib it receives.
           pkgOverlays = lib: {
@@ -2189,15 +2209,18 @@ let
         manifest = composed.caisson-core.libManifest;
       in
       builtins.map (entry: entry.attrPath) manifest.packages == [
-        [ "hello" ]
         [
           "kdePackages"
-          "qtProbe"
+          "qtTopside"
         ]
+        [
+          "nodePackages"
+          "foo.js"
+        ]
+        [ "topside" ]
       ]
       && builtins.all (entry: entry.project == "probe") manifest.packages
-      && (builtins.elemAt manifest.packages 1).file == null
-      && (manifest.pkgOverlays.probe.overlay { } { }).seen == 2
+      && (manifest.pkgOverlays.probe.overlay { } { }).seen == 3
       && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
 
     # A package file takes the closure as its first argument list and
@@ -2210,19 +2233,7 @@ let
         composed = core.mkLib {
           dependencies = { };
           name = "probe";
-          packages = {
-            greet =
-              { closure-lib, mkPackage, ... }:
-              {
-                greeting ? "hello",
-              }:
-              {
-                inherit greeting;
-                entries = builtins.length closure-lib.caisson-core.libManifest.packages;
-                sub = mkPackage ({ ... }: { name }: name);
-              };
-            bare = { writeText }: writeText;
-          };
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages-closure;
         };
         entries = composed.caisson-core.libManifest.packages;
         greet = (builtins.elemAt entries 1).package;
@@ -2236,7 +2247,7 @@ let
       && called.sub { name = "sub"; } == "sub"
       && throws bare;
 
-    # `packages` that is not an attribute set of package.nix files is
+    # `packages` that is not a function returning package entries is
     # refused, naming the argument.
     lifecyclePackagesRefused =
       let
@@ -2248,15 +2259,19 @@ let
           }).caisson-core.libManifest;
       in
       throws (manifestOf [ ]).packages
-      && throws (manifestOf { a = 1; }).packages
-      && !(throws (manifestOf { a = ./fixtures/packages/package.nix; }).packages);
+      && throws (manifestOf { a = ./fixtures/packages/package.nix; }).packages
+      && throws (manifestOf (_lib: { })).packages
+      && throws (builtins.deepSeq (manifestOf (_lib: [ { a = 1; } ])).packages true)
+      && !(throws (manifestOf (lib: lib.caisson-core.mkPackages ./fixtures/packages/flat)).packages);
 
     # `conventions` fills `packages` where the call leaves it out, the
     # call wins where it gives it, and a `conventions` without the
     # field gives no packages.
     lifecyclePackagesFromConventions =
       let
-        withPackages = _path: { packages.fromConventions = ./fixtures/packages/package.nix; };
+        withPackages = _path: {
+          packages = lib: lib.caisson-core.mkShardedPackages ./fixtures/packages/sharded;
+        };
         without = path: { modules = lib: lib.caisson-core.mkModules (path + "/modules"); };
         attrPathsOf =
           args:
@@ -2264,17 +2279,24 @@ let
             (core.mkLib (
               {
                 dependencies = { };
-                root = rootAt ./fixtures/packages/package.nix;
+                root = rootAt ./fixtures/packages;
               }
               // args
             )).caisson-core.libManifest.packages;
       in
-      attrPathsOf { conventions = withPackages; } == [ [ "fromConventions" ] ]
+      attrPathsOf { conventions = withPackages; } == [
+        [ "hello" ]
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [ "topside" ]
+      ]
       &&
         attrPathsOf {
           conventions = withPackages;
-          packages.fromTheCall = ./fixtures/packages/package.nix;
-        } == [ [ "fromTheCall" ] ]
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat;
+        } == attrPathsOf { packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat; }
       && attrPathsOf { conventions = without; } == [ ];
 
     # A `conventions` written for another version of mkLib: a field it

@@ -2391,14 +2391,13 @@ let
       # Nothing here interprets them; they are recorded in the full
       # manifest's `pkgSets`.
       pkgSets ? null,
-      # `{ <attribute path> = package.nix; }`: the packages this tree
-      # registers, each under its attribute path written as a string in
-      # Nix syntax (`topside`, `"kdePackages.qtTopside"`,
-      # `''nodePackages."foo.js"''`), with its package.nix as a path or
-      # a function. mkLib reads no directory for it: the manifest
-      # records the entries `caisson-core.mkPackages` makes of it, each
-      # with the project's `name`, as `packages`. Nothing here places
-      # them in a package set.
+      # `lib: [ <package entry> ]`, given the bootstrap lib, whose
+      # `caisson-core.mkPackages` reads a packages directory; usually
+      # `lib: lib.caisson-core.mkPackages ./packages`: the packages
+      # this tree registers, each an entry with its attribute path, the
+      # function `callPackage` calls, its package.nix, and the project's
+      # `name`. The manifest records them as `packages`. Nothing here
+      # places them in a package set.
       packages ? null,
     }@resolvedArgs:
     (
@@ -2823,7 +2822,7 @@ let
         rawPkgSets = conventional "pkgSets" (_lib: { });
         rawEvalDataDirs = conventional "evalDataDirs" (_lib: { });
         rawSourceDirs = conventional "sourceDirs" (_lib: { });
-        rawPackages = conventional "packages" { };
+        rawPackages = conventional "packages" (_lib: [ ]);
         rawLibOverlayImports = given "libOverlayImports" (
           lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
@@ -3527,38 +3526,39 @@ let
         );
         registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
 
-        # The package entries: `mkPackages` of the `packages` registry,
-        # each with the project's name. The registry is local alone:
+        # The package entries the `packages` registry returns, each
+        # checked when it is read. The registry is local alone:
         # consumed projects contribute their packages through the
         # package overlays they export.
         packageEntries =
-          let
-            refused = builtins.filter (
-              key:
-              let
-                value = rawPackages.${key};
-              in
-              !(builtins.isPath value || builtins.isString value || builtins.isFunction value)
-            ) (builtins.attrNames rawPackages);
-          in
-          if !builtins.isAttrs rawPackages then
-            builtins.throw ''
-              mkLib expects ${registryArgument "packages"} to be an attribute set from attribute
-              path to package.nix (`{ topside = ./packages/topside/package.nix; }`), but got a
-              ${builtins.typeOf rawPackages}.
-            ''
-          else if refused != [ ] then
-            builtins.throw ''
-              mkLib expects each value of ${registryArgument "packages"} to be a package.nix, a path
-              or a function, but ${
-                builtins.concatStringsSep ", " (
-                  builtins.map (key: "`${key}` is a ${builtins.typeOf rawPackages.${key}}") refused
-                )
-              }.
-            ''
+          if builtins.isFunction rawPackages then
+            let
+              registered = rawPackages bootstrapLib;
+            in
+            if builtins.isList registered then
+              builtins.map (
+                entry:
+                if builtins.isAttrs entry && (entry._type or null) == "caisson-package" then
+                  entry
+                else
+                  builtins.throw ''
+                    mkLib expects each item of the list ${registryArgument "packages"} returns to be a
+                    package entry, as `lib.caisson-core.mkPackages` makes them, but got a
+                    ${if builtins.isAttrs entry then "set that is no package entry" else builtins.typeOf entry}.
+                  ''
+              ) registered
+            else
+              builtins.throw ''
+                mkLib expects ${registryArgument "packages"} to return a list of package entries,
+                as `lib.caisson-core.mkPackages` makes them, but it returned a
+                ${builtins.typeOf registered}.
+              ''
           else
-            (builtins.import ../readers/packages.nix).entriesOf registrationConstructors.mkPackage name
-              rawPackages;
+            builtins.throw ''
+              mkLib expects ${registryArgument "packages"} to be a function that takes the bootstrap
+              library and returns package entries, usually
+              `lib: lib.caisson-core.mkPackages ./packages`, but got a ${builtins.typeOf rawPackages}.
+            '';
 
         # The configurations of this tree, keyed by integration then
         # name (`configs/<integration>/<name>` on disk): the modules a top
