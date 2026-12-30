@@ -1281,7 +1281,7 @@ let
   # The per-class lists that `forChildren`, `forNearestChildren`, and
   # `forDirectChildren` hand down, by the name of the field in each
   # container, with the name of the manifest field that holds the
-  # entries in force at a configuration. Each reaches the
+  # entries in force for a configuration. Each goes to the
   # configurations of its class by the rule of its container, and
   # each entry is a record as `inheritedFrom` describes it:
   #
@@ -1316,10 +1316,10 @@ let
 
   # The entries for the nearest children that a manifest beneath
   # `parent` receives, by field of `forNearestChildren`
-  # (`handedDownFields`) and then class: those that reached `parent`
-  # and did not connect there, then those `parent` gives. An entry
-  # connects at a configuration of its class, so a configuration of
-  # class C passes on none of the entries for C that reached it. A
+  # (`handedDownFields`) and then class: those that `parent` received
+  # and did not connect, then those `parent` gives. An entry connects
+  # in a configuration of its class, so a configuration of class C
+  # passes on none of the entries for C that it received. A
   # configuration of another class, a system, and a configuration
   # with no class pass them on unchanged. Each entry is a record as
   # `inheritedFrom` describes it, with `level`, the name path of the
@@ -1401,7 +1401,7 @@ let
   #   configuration makes replace those that reached it.
   # - `direct`, the settings the configuration makes through
   #   `forDirectChildren`. A structural configuration passes on those
-  #   that reached it, replaced by those it makes, as it passes on the
+  #   it received, replaced by those it makes, as it passes on the
   #   additions for the direct children (`directLevelsOf`).
   #
   # A system between a configuration and those it evaluates per
@@ -1439,8 +1439,8 @@ let
   # structural configuration groups the configurations nested in it
   # and is no level either, so the configurations declared in it
   # receive what its parent gives the direct children, then what it
-  # gives them itself. The levels end at the first configuration above
-  # that is not structural, or at the caisson top.
+  # gives them itself. The levels end with the first configuration
+  # above that is not structural, or with the caisson top.
   directLevelsOf =
     parent:
     let
@@ -1480,7 +1480,7 @@ let
     let
       inherited = inheritedFrom parent;
       # The entries of the field `container` of `forDirectChildren`
-      # that reach the configuration.
+      # that the configuration receives.
       direct =
         container:
         if structural then
@@ -1497,7 +1497,7 @@ let
               }
             ) (((level.forDirectChildren or { }).${container} or { }).${class} or [ ])
           ) (directLevelsOf parent);
-      # Each handed-down list in force at the configuration, with the
+      # Each handed-down list in force for the configuration, with the
       # entries for its class that connect here.
       connected = builtins.listToAttrs (
         builtins.map (
@@ -1608,7 +1608,7 @@ let
   # Each of the three containers may also hold
   # `excludedDefaultModuleImports`, by class a list of records of the
   # same shape, whose `select` returns the modules to remove from the
-  # default selection of that class. They reach the configurations
+  # default selection of that class. They go to the configurations
   # beneath as the additions of their container do, and the manifest
   # holds those in force as `excludedDefaultModuleImports`. The
   # integration removes them (`handedDownFields`). In the same way each
@@ -1642,14 +1642,14 @@ let
   # configurations between them pass the additions on.
   #
   # `structural` is true for a configuration that groups the
-  # configurations nested in it, as the structural integration of
-  # caisson does. It is recorded on the manifest as `structural`. Such a
+  # configurations nested in it, as caisson's structural integration
+  # does. It is recorded on the manifest as `structural`. Such a
   # configuration is no direct child: it receives no additions through
   # `forDirectChildren` and no setting of `unsafeCrossChildReferences`
   # through it. It passes both on to the configurations declared in it
   # (`directLevelsOf`). The additions it gives through
   # `forDirectChildren` follow those it passes on, and the settings it
-  # makes there replace those that reached it. Each of
+  # makes there replace those it received. Each of
   # the three may hold `unsafeCrossChildReferences`, by class a
   # boolean. Set through `forChildren`, it applies to the
   # configurations of the class nested in this one at any depth.
@@ -3401,15 +3401,21 @@ let
 
         # The name of the pinned source `defaultEcosystemSrc` selects
         # for each ecosystem, or null where it returns a value it built
-        # in another way. Each name is read from the selection applied
-        # to the dependencies tagged with their names (source-names.nix), so
-        # recording the names forces no dependency the selection does not
-        # read.
+        # in another way. An ecosystem whose entry is null is left out,
+        # since that entry gives no source. Each name is read from the
+        # selection applied to the dependencies tagged with their names
+        # (source-names.nix), so recording the names forces no
+        # dependency the selection does not read.
         defaultEcosystemSrcNames =
           let
             names = builtins.import ../resolve/source-names.nix;
+            selected = rawEcosystems (names.tagged dependencies);
           in
-          builtins.mapAttrs (_: names.nameOf) (rawEcosystems (names.tagged dependencies));
+          builtins.mapAttrs (_: names.nameOf) (
+            builtins.removeAttrs selected (
+              builtins.filter (name: selected.${name} == null) (builtins.attrNames selected)
+            )
+          );
 
         # `modules` and `configs` are functions of the bootstrap lib: the
         # selected entries are in it, the module registrations are not.

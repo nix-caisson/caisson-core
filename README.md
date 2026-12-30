@@ -101,7 +101,8 @@ core.resolve {
 ```
 
 Priority is explicit argument, then declared default, then the
-dependency with exactly the declared name. A full miss returns `null`; `resolve`
+dependency with exactly the declared name. A null explicit argument
+or a null default gives no source, and the next layer is used. A full miss returns `null`; `resolve`
 can never throw or format an error message, because interpreting a
 miss is deliberately the calling layer's job.
 
@@ -963,11 +964,10 @@ It is recorded on the manifest as `class`, null when the integration
 passes none. `evaluate` may then also return `forNearestChildren`,
 with the fields `extraDefaultModuleImports`,
 `excludedDefaultModuleImports`, `extraDefaultTags`, and
-`excludedDefaultTags`, shaped like those of `forChildren`. Each
-reaches the configurations an addition reaches, and connects in its
-manifest field in the same way. It is read from the
-childless evaluation and recorded on the manifest as
-`forNearestChildren`.
+`excludedDefaultTags`, shaped like those of `forChildren`. Each goes
+to the same configurations as an addition, and connects in its
+manifest field in the same way. It is read from the childless
+evaluation and recorded on the manifest as `forNearestChildren`.
 
 An addition for class C goes to the nearest configurations of class C
 beneath the evaluation:
@@ -999,10 +999,9 @@ Through `forDirectChildren`, an evaluation gives settings to its
 direct children. `evaluate` may also return `forDirectChildren`, with
 the per-class fields `extraDefaultModuleImports`,
 `excludedDefaultModuleImports`, `extraDefaultTags`, and
-`excludedDefaultTags` of the same shape. Each reaches the
-configurations an addition reaches. It
-is read from the childless evaluation and recorded on the manifest
-as `forDirectChildren`.
+`excludedDefaultTags` of the same shape. Each goes to the same
+configurations as an addition. It is read from the childless
+evaluation and recorded on the manifest as `forDirectChildren`.
 
 - A direct child is the first configuration beneath the evaluation,
   on each path down, that is not structural. An integration passes
@@ -1015,7 +1014,7 @@ as `forDirectChildren`.
   configuration evaluated per system there, or a configuration
   declared in a structural configuration beneath it.
 - It is placed in `defaultModuleImports.C` after the inherited
-  selections and the nearest additions, with its `level`, its `file`
+  selections and the nearest additions, with its `level`, its `file`,
   and `direct = true`. The additions that pass through structural
   configurations come first, those from further up first, then
   those a structural configuration gives itself.

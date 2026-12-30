@@ -904,6 +904,36 @@ let
 
     resolveMissIsNull = resolve { name = "probe-lib"; } == null;
 
+    # A null explicit argument and a null default give no source, and
+    # the next layer is used.
+    resolveNullDefaultFallsThrough =
+      resolve {
+        name = "probe-lib";
+        explicit = null;
+        defaults.probe-lib = null;
+        dependencies.probe-lib = "S";
+      } == "S"
+      &&
+        resolve {
+          name = "probe-lib";
+          defaults.probe-lib = null;
+        } == null;
+
+    # The composition's `ecosystemSrc` gives the pinned source for an
+    # ecosystem whose `defaultEcosystemSrc` entry is null, and the
+    # manifest records no default name for it.
+    lifecycleNullDefaultEcosystemSrcFallsThrough =
+      let
+        composed = core.mkLib {
+          dependencies.probe.outPath = "/probe-pinned";
+          defaultEcosystemSrc = _dependencies: { probe = null; };
+        };
+      in
+      composed.caisson-core.ecosystemSrc "probe" == {
+        outPath = "/probe-pinned";
+      }
+      && composed.caisson-core.libManifest.defaultEcosystemSrcNames == { };
+
     # `lists`, `attrsets`, `strings` and `functions`: what a builder
     # written on caisson-core uses in place of a library from outside.
     listsUniqueKeepsFirstOccurrences =
@@ -4255,8 +4285,8 @@ let
     # structural. A structural configuration does not receive it. What
     # a structural configuration gives its direct children follows
     # what it passes on, and a setting of `unsafeCrossChildReferences`
-    # it makes replaces the one that reached it. A configuration of
-    # another class that is not structural is a level, as before.
+    # it makes replaces the one it received. A configuration of
+    # another class that is not structural is a level.
     lifecycleDirectAdditionsPassThroughStructural =
       let
         composed = core.mkLib {
