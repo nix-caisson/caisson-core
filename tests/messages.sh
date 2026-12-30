@@ -253,6 +253,25 @@ refuses "an upgrades entry given as a string is described as that string" \
   "$(upgradesWith '"tag"')" \
   "mkLib: \`upgrades.probe\` is a string (\"tag\"). An entry of \`upgrades\` names a"
 
+# The example updater in a refusal's remedy matches version tags.
+# `builtins.match` matches the whole tag name, so the pattern covers
+# the version digits as well as the `v`.
+example='args.pattern = "^v[0-9.]+$";'
+
+refuses "the remedy of an upgrades entry that is not an attribute set shows a pattern that matches version tags" \
+  "$(upgradesWith '"tag"')" \
+  "$example"
+
+refuses "the remedy of an upgrades entry without an updater shows a pattern that matches version tags" \
+  "$(upgradesWith '{ args = { }; }')" \
+  "mkLib: \`upgrades.probe\` names no \`updater\`." \
+  "$example"
+
+refuses "the remedy of upgrades that are not an attribute set shows a pattern that matches version tags" \
+  "((import ./.).mkLib { dependencies = { }; upgrades = [ ]; }).caisson-core.libManifest" \
+  "mkLib expects \`upgrades\` to be an attribute set" \
+  "$example"
+
 refuses "upgrades arguments given as a string are described as that string" \
   "$(upgradesWith '{ updater = "tag"; args = "^v"; }')" \
   "mkLib: \`upgrades.probe.args\` is a string (\"^v\"). \`args\` is an attribute set of"

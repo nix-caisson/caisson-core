@@ -2288,6 +2288,38 @@ let
       )
       && throws (core.pkgOverlaysFor [ { overlay = _final: _prev: { }; } ]);
 
+    # Two entries with different origins under one key are refused when
+    # one of them is reached through an import cycle as well: the walk
+    # meets the second entry while the first is on its path.
+    composeRefusesTwoEntriesUnderOneKeyThroughACycle =
+      let
+        overlay = _final: _prev: { };
+        second = {
+          key = "a";
+          origin = "/two";
+          inherit overlay;
+        };
+        between = {
+          key = "b";
+          imports = [ second ];
+          inherit overlay;
+        };
+        first = {
+          key = "a";
+          origin = "/one";
+          imports = [ between ];
+          inherit overlay;
+        };
+        # A cycle back to the same entry is not a clash.
+        loop = {
+          key = "a";
+          origin = "/one";
+          imports = [ (between // { imports = [ loop ]; }) ];
+          inherit overlay;
+        };
+      in
+      throws (compose { entries = [ first ]; }).lib && !throws (compose { entries = [ loop ]; }).lib;
+
     lifecycleLocalModulesRegister =
       let
         composed = core.mkLib {
@@ -5263,6 +5295,27 @@ let
           "extra"
         ];
       };
+
+    # A selection may name a registered lib overlay by its key, and the
+    # record holds that key, as it does for an entry.
+    lifecycleLibOverlaySelectionByNameIsRecorded =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          libOverlays = lib: {
+            core = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/base;
+            extra = lib.caisson-core.mkLibOverlay ./fixtures/history-overlays/top;
+          };
+          libOverlayImports = lib: [
+            "extra"
+            lib.caisson-core.libManifest.libOverlays.core
+          ];
+        };
+      in
+      composed.caisson-core.libManifest.libOverlayImports.selected == [
+        "extra"
+        "core"
+      ];
 
     # `definers` names every layer that defines a path, the winner last,
     # with the value after each layer and its binding position when the

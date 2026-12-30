@@ -2252,7 +2252,7 @@ let
       defaultEcosystemSrc ? null,
       # The default updater of each dependency, the program on the
       # workstation that moves it to a newer revision, by dependency
-      # name: `{ colmena = { updater = "tag"; args.pattern = "^v"; }; }`.
+      # name: `{ colmena = { updater = "tag"; args.pattern = "^v[0-9.]+$"; }; }`.
       # Plain data: an updater name and its arguments, strings, numbers
       # and booleans. A dependency with a `pin` it does not name moves
       # natively. A dependency without a `pin` takes no entry.
@@ -2264,7 +2264,7 @@ let
       # `lib: { <class>.<name> = module; }`, given the bootstrap lib;
       # usually `lib: lib.caisson-core.mkModules ./modules`.
       modules ? null,
-      # `lib: { <class>.<name> = configuration; }`, given the bootstrap
+      # `lib: { <integration>.<name> = configuration; }`, given the bootstrap
       # lib; usually `lib: lib.caisson-core.mkModules ./configs`.
       configs ? null,
       # `lib: { <name> = overlay; }`, given the core lib, whose
@@ -2600,7 +2600,7 @@ let
               if !(builtins.isAttrs entry) then
                 builtins.throw ''
                   mkLib: `${what}` is ${describe entry}. An entry of `upgrades` names a
-                  default updater and its arguments: `{ updater = "tag"; args.pattern = "^v"; }`.
+                  default updater and its arguments: `{ updater = "tag"; args.pattern = "^v[0-9.]+$"; }`.
                 ''
               else if extra != [ ] then
                 builtins.throw ''
@@ -2610,7 +2610,7 @@ let
               else if !(entry ? updater) then
                 builtins.throw ''
                   mkLib: `${what}` names no `updater`. An entry of `upgrades` names a default
-                  updater and its arguments: `{ updater = "tag"; args.pattern = "^v"; }`.
+                  updater and its arguments: `{ updater = "tag"; args.pattern = "^v[0-9.]+$"; }`.
                 ''
               else if
                 !(builtins.isString entry.updater) || builtins.hasContext entry.updater || entry.updater == ""
@@ -2645,7 +2645,7 @@ let
           if !(builtins.isAttrs given') then
             builtins.throw ''
               mkLib expects `upgrades` to be an attribute set of default updaters keyed by
-              dependency name, `{ colmena = { updater = "tag"; args.pattern = "^v"; }; }`,
+              dependency name, `{ colmena = { updater = "tag"; args.pattern = "^v[0-9.]+$"; }; }`,
               but got a ${builtins.typeOf given'}.
             ''
           else if unknown != [ ] then
@@ -3433,8 +3433,8 @@ let
         );
         registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
 
-        # The configurations of this tree, keyed by module class then
-        # name (`configs/<class>/<name>` on disk): the modules a top
+        # The configurations of this tree, keyed by integration then
+        # name (`configs/<integration>/<name>` on disk): the modules a top
         # evaluates and the child configurations a configuration evaluates,
         # referenced by name rather than by path. Local registrations
         # only; consumed projects contribute none.
@@ -3611,7 +3611,9 @@ let
                 "default";
             core = builtins.map entryOf projectCoreNames;
             default = builtins.map entryOf defaultNames;
-            selected = builtins.map (entry: entry.key or null) (libOverlayImports ++ extraLibOverlayImports);
+            selected = builtins.map (entry: if builtins.isString entry then entry else entry.key or null) (
+              libOverlayImports ++ extraLibOverlayImports
+            );
           };
         libOverlayImports =
           if builtins.isFunction rawLibOverlayImports then

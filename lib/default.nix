@@ -196,6 +196,19 @@ let
             builtins.map (item: builtins.intersectAttrs path (lastWalk item.key).cuts) repeated
           );
           path' = if k == null then path else path // { ${k} = e; };
+          # Whether `other`, an entry under `k`, and `e` both have an
+          # origin and the origins differ.
+          differentOrigin =
+            other: (e.origin or null) != null && (other.origin or null) != null && e.origin != other.origin;
+          # The refusal of `e` and `other` under one key.
+          clash =
+            other:
+            builtins.throw ''
+              caisson-core: two different entries are composed under the key `${k}`,
+              from `${other.origin}` and from `${e.origin}`. One key
+              names one entry: give one of them another name, or register the entry
+              you mean under that key.
+            '';
           walkImport =
             s: rawImport:
             let
@@ -220,7 +233,9 @@ let
               else
                 afterImports.cuts // { ${k} = others; };
         in
-        if onPath then
+        if onPath && differentOrigin path.${k} then
+          clash path.${k}
+        else if onPath then
           state
           // {
             cuts = addCuts state.cuts { ${k} = [ e ]; };
@@ -234,18 +249,8 @@ let
             tail = afterImports.tail ++ [ e ];
             cuts = addCuts state.cuts ownCuts;
           }
-        else if
-          afterImports.winners ? ${k}
-          && (e.origin or null) != null
-          && (afterImports.winners.${k}.origin or null) != null
-          && e.origin != afterImports.winners.${k}.origin
-        then
-          builtins.throw ''
-            caisson-core: two different entries are composed under the key `${k}`,
-            from `${afterImports.winners.${k}.origin}` and from `${e.origin}`. One key
-            names one entry: give one of them another name, or register the entry
-            you mean under that key.
-          ''
+        else if afterImports.winners ? ${k} && differentOrigin afterImports.winners.${k} then
+          clash afterImports.winners.${k}
         else
           let
             placed = builtins.hasAttr k afterImports.winners;
