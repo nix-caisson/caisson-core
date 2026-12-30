@@ -1110,6 +1110,8 @@ let
     defaultEcosystemSrcNames = null;
     defaultModuleImports = null;
     excludedDefaultModuleImports = null;
+    defaultTags = null;
+    excludedDefaultTags = null;
     evalDataDirProjects = null;
     evalDataDirs = null;
     libOverlayProjects = null;
@@ -1286,12 +1288,18 @@ let
   # - `extraDefaultModuleImports`, additions to the default selection
   #   of modules, in force as `defaultModuleImports`;
   # - `excludedDefaultModuleImports`, modules removed from that
-  #   default selection, in force as `excludedDefaultModuleImports`.
+  #   default selection, in force as `excludedDefaultModuleImports`;
+  # - `extraDefaultTags`, tags added to the default tags of a
+  #   configuration, in force as `defaultTags`;
+  # - `excludedDefaultTags`, tags removed from those default tags, in
+  #   force as `excludedDefaultTags`.
   #
   # caisson-core reads no entry: the integration applies them.
   handedDownFields = {
     extraDefaultModuleImports = "defaultModuleImports";
     excludedDefaultModuleImports = "excludedDefaultModuleImports";
+    extraDefaultTags = "defaultTags";
+    excludedDefaultTags = "excludedDefaultTags";
   };
 
   # What the container `container` of an evaluation hands down,
@@ -1542,9 +1550,11 @@ let
     "argsNeeded"
     "argsSource"
     "defaultModuleImports"
+    "defaultTags"
     "directParent"
     "discoverArgs"
     "excludedDefaultModuleImports"
+    "excludedDefaultTags"
     "forChildren"
     "forDirectChildren"
     "forNearestChildren"
@@ -1601,7 +1611,12 @@ let
   # default selection of that class. They go to the configurations
   # beneath as the additions of their container do, and the manifest
   # holds those in force as `excludedDefaultModuleImports`. The
-  # integration removes them (`handedDownFields`).
+  # integration removes them (`handedDownFields`). In the same way each
+  # container may hold `extraDefaultTags` and `excludedDefaultTags`,
+  # by class a list of records `{ tags; file; }`, whose tags the
+  # integration adds to and removes from the default tags for that
+  # class. The manifest holds those in force as
+  # `defaultTags` and `excludedDefaultTags`.
   #
   # `class` is the module class of the evaluation, null for an
   # evaluation that has none. It is recorded on the manifest. `evaluate`

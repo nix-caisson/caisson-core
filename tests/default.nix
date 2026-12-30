@@ -4435,6 +4435,40 @@ let
       && child.forNearestChildren.excludedDefaultModuleImports == { }
       && child.forDirectChildren.excludedDefaultModuleImports == { };
 
+    # `extraDefaultTags` and `excludedDefaultTags` of each container are
+    # handed down as the selections are, and the manifest holds the
+    # entries in force as `defaultTags` and `excludedDefaultTags`.
+    lifecycleTagsAreHandedDownByContainer =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        tagged = file: tags: { inherit file tags; };
+        tagsIn =
+          field: manifest: builtins.concatMap (entry: entry.tags) (manifest.${field}.stub or [ ]);
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.extraDefaultTags.stub = [ (tagged "all.nix" [ "all" ]) ];
+            forNearestChildren.extraDefaultTags.stub = [ (tagged "near.nix" [ "nearest" ]) ];
+            forDirectChildren.excludedDefaultTags.stub = [ (tagged "direct.nix" [ "direct" ]) ];
+            children.stub.child = classed "stub" "stub" lib (lib: {
+              children.stub.grandchild = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        child = top.children.stub.child;
+      in
+      tagsIn "defaultTags" child == [
+        "all"
+        "nearest"
+      ]
+      && tagsIn "excludedDefaultTags" child == [ "direct" ]
+      && tagsIn "defaultTags" child.children.stub.grandchild == [ "all" ]
+      && tagsIn "excludedDefaultTags" child.children.stub.grandchild == [ ]
+      && child.forChildren.extraDefaultTags == { };
+
     # `unsafeCrossChildReferences.<class>` lets the configurations of
     # the class it reaches read the full evaluation of the level that
     # set it (`crossChildLevel`), where they would otherwise see only
