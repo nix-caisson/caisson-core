@@ -1317,7 +1317,7 @@ let
   #   configuration makes replace those that reached it.
   # - `direct`, the settings the configuration makes through
   #   `forDirectChildren`. A structural configuration passes on those
-  #   that reached it, replaced by those it makes, as it passes on the
+  #   it received, replaced by those it makes, as it passes on the
   #   additions for the direct children (`directLevelsOf`).
   #
   # A system between a configuration and those it evaluates per
@@ -1355,8 +1355,8 @@ let
   # structural configuration groups the configurations nested in it
   # and is no level either, so the configurations declared in it
   # receive what its parent gives the direct children, then what it
-  # gives them itself. The levels end at the first configuration above
-  # that is not structural, or at the caisson top.
+  # gives them itself. The levels end with the first configuration
+  # above that is not structural, or with the caisson top.
   directLevelsOf =
     parent:
     let
@@ -1524,14 +1524,14 @@ let
   # configurations between them pass the additions on.
   #
   # `structural` is true for a configuration that groups the
-  # configurations nested in it, as the structural integration of
-  # caisson does. It is recorded on the manifest as `structural`. Such a
+  # configurations nested in it, as caisson's structural integration
+  # does. It is recorded on the manifest as `structural`. Such a
   # configuration is no direct child: it receives no additions through
   # `forDirectChildren` and no setting of `unsafeCrossChildReferences`
   # through it. It passes both on to the configurations declared in it
   # (`directLevelsOf`). The additions it gives through
   # `forDirectChildren` follow those it passes on, and the settings it
-  # makes there replace those that reached it. Each of
+  # makes there replace those it received. Each of
   # the three may hold `unsafeCrossChildReferences`, by class a
   # boolean. Set through `forChildren`, it applies to the
   # configurations of the class nested in this one at any depth.

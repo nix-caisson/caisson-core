@@ -4285,8 +4285,8 @@ let
     # structural. A structural configuration does not receive it. What
     # a structural configuration gives its direct children follows
     # what it passes on, and a setting of `unsafeCrossChildReferences`
-    # it makes replaces the one that reached it. A configuration of
-    # another class that is not structural is a level, as before.
+    # it makes replaces the one it received. A configuration of
+    # another class that is not structural is a level.
     lifecycleDirectAdditionsPassThroughStructural =
       let
         composed = core.mkLib {

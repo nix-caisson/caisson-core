@@ -1007,7 +1007,7 @@ as `forDirectChildren`.
   configuration evaluated per system there, or a configuration
   declared in a structural configuration beneath it.
 - It is placed in `defaultModuleImports.C` after the inherited
-  selections and the nearest additions, with its `level`, its `file`
+  selections and the nearest additions, with its `level`, its `file`,
   and `direct = true`. The additions that pass through structural
   configurations come first, those from further up first, then
   those a structural configuration gives itself.
