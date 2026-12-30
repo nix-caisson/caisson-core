@@ -101,7 +101,9 @@ core.resolve {
 ```
 
 Priority is explicit argument, then declared default, then the
-dependency with exactly the declared name. A full miss returns `null`; `resolve`
+dependency with exactly the declared name. The explicit argument and
+each default are used when they are non-null. A null one gives no
+source, and the next layer is used. A full miss returns `null`; `resolve`
 can never throw or format an error message, because interpreting a
 miss is deliberately the calling layer's job.
 
