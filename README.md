@@ -792,7 +792,7 @@ where it is declared, so a configuration is called as a function
 its integration as `type`, which is read without calling it, and
 that is called through `__functor`.
 
-`caisson-core.mkConfiguration { type; evaluate; class ? null; record ? { }; recordFromEvaluation ? [ ]; perSystem ? false; system ? null; }`
+`caisson-core.mkConfiguration { type; evaluate; class ? null; record ? { }; recordFromEvaluation ? [ ]; perSystem ? false; system ? null; structural ? false; }`
 returns one:
 
 | Argument | Meaning |
@@ -804,6 +804,7 @@ returns one:
 | `recordFromEvaluation` | the names of fields of the manifest that the evaluation fills in, from the `record` that `evaluate` returns. The names are given here because the fields of a manifest are known before anything evaluates. A name may not name a field `mkConfiguration` writes |
 | `perSystem` | whether the configuration is evaluated once per system (below) |
 | `system` | the system a configuration evaluated once is evaluated for, null for none (below). A per-system configuration may not state one |
+| `structural` | whether the configuration groups the configurations nested in it. The manifest records it as `structural`. Such a configuration is no level for `forDirectChildren` (see [`forDirectChildren`](#fordirectchildren)) |
 
 `evaluate` returns:
 
@@ -994,15 +995,24 @@ the per-class field `extraDefaultModuleImports` of the same shape. It
 is read from the childless evaluation and recorded on the manifest
 as `forDirectChildren`.
 
-- An addition for class C goes to the configurations of class C
-  declared directly beneath the evaluation, a configuration evaluated
-  per system included, since a system is no level of its own.
+- A direct child is the first configuration beneath the evaluation,
+  on each path down, that is not structural. An integration passes
+  `structural = true` to `mkConfiguration` for a configuration that
+  groups the configurations nested in it, and the manifest records it
+  as `structural`. A system is no level, and neither is a structural
+  configuration.
+- An addition for class C goes to the direct children of class C: a
+  configuration declared directly beneath the evaluation, a
+  configuration evaluated per system there, or a configuration
+  declared in a structural configuration beneath it.
 - It is placed in `defaultModuleImports.C` after the inherited
   selections and the nearest additions, with its `level`, its `file`
-  and `direct = true`.
-- It passes through nothing: a direct child of another class does not
-  receive it, and the configurations beneath a direct child do not
-  inherit it.
+  and `direct = true`. The additions that pass through structural
+  configurations come first, those from further up first, then
+  those a structural configuration gives itself.
+- A structural configuration does not receive it. A direct child of
+  another class does not receive it, and the configurations beneath a
+  direct child do not inherit it.
 
 ### `unsafeCrossChildReferences`
 

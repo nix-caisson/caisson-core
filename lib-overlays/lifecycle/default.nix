@@ -1316,7 +1316,9 @@ let
   #   the setting for C and passes it no further, and the settings the
   #   configuration makes replace those that reached it.
   # - `direct`, the settings the configuration makes through
-  #   `forDirectChildren`.
+  #   `forDirectChildren`. A structural configuration passes on those
+  #   that reached it, replaced by those it makes, as it passes on the
+  #   additions for the direct children (`directLevelsOf`).
   #
   # A system between a configuration and those it evaluates per
   # system is no level, so the configurations at the system receive
@@ -1342,8 +1344,25 @@ let
             builtins.removeAttrs crossChildLevels.nearest [ connectedHere ]
         )
         // setBy "forNearestChildren";
-      direct = setBy "forDirectChildren";
+      direct =
+        (if childless.structural or false then crossChildLevels.direct else { })
+        // setBy "forDirectChildren";
     };
+
+  # The levels whose `forDirectChildren` a configuration declared
+  # beneath `parent` receives, those further up first. A system is no
+  # level: `directParent` names the parent the system stands under. A
+  # structural configuration groups the configurations nested in it
+  # and is no level either, so the configurations declared in it
+  # receive what its parent gives the direct children, then what it
+  # gives them itself. The levels end at the first configuration above
+  # that is not structural, or at the caisson top.
+  directLevelsOf =
+    parent:
+    let
+      level = parent.directParent or parent;
+    in
+    (if level.structural or false then directLevelsOf level.parent else [ ]) ++ [ level ];
 
   # The fields a configuration of class `class` inherits from `parent`
   # (`inheritedFrom`), with the additions for the nearest children of
@@ -1353,10 +1372,11 @@ let
   # there, and the descendants of the configuration do not inherit
   # them.
   #
-  # A system between a parent and the configurations it evaluates per
-  # system is no level of its own: `directParent` names the parent the
-  # system stands under, whose `forDirectChildren` its configurations
-  # receive.
+  # The levels whose `forDirectChildren` the configuration receives
+  # are those `directLevelsOf` gives: a system or a structural
+  # configuration between a level and the configuration is no level.
+  # A structural configuration, `structural`, is no direct child, so
+  # it receives none of them and passes them on.
   #
   # `crossChildLevel` is the full manifest of the level whose children
   # this configuration may read (`unsafeCrossChildReferences`), taken
@@ -1368,22 +1388,31 @@ let
   # setting through `forNearestChildren` connects here whether or not
   # it wins.
   connectNearest =
-    class: crossChildLevels: parent:
+    {
+      class,
+      structural ? false,
+    }:
+    crossChildLevels: parent:
     let
       inherited = inheritedFrom parent;
       defaults = inherited.defaultModuleImports or { };
-      directParent = parent.directParent or parent;
-      directGiven = directParent.forDirectChildren or { };
-      direct = builtins.map (
-        entry:
-        entry
-        // {
-          level = namePathOf directParent;
-          direct = true;
-        }
-      ) ((directGiven.extraDefaultModuleImports or { }).${class} or [ ]);
+      direct =
+        if structural then
+          [ ]
+        else
+          builtins.concatMap (
+            level:
+            builtins.map (
+              entry:
+              entry
+              // {
+                level = namePathOf level;
+                direct = true;
+              }
+            ) (((level.forDirectChildren or { }).extraDefaultModuleImports or { }).${class} or [ ])
+          ) (directLevelsOf parent);
       crossLevel =
-        if crossChildLevels.direct ? ${class} then
+        if !structural && crossChildLevels.direct ? ${class} then
           crossChildLevels.direct.${class}
         else if crossChildLevels.nearest ? ${class} then
           crossChildLevels.nearest.${class}
@@ -1431,6 +1460,7 @@ let
     "nearestPending"
     "outputs"
     "parent"
+    "structural"
     "system"
     "type"
     "value"
@@ -1488,7 +1518,20 @@ let
   #
   # `evaluate` may also return `forDirectChildren`, with the same
   # per-class `extraDefaultModuleImports`, for the configurations of
-  # the class among its direct children (`connectNearest`). Each of
+  # the class among its direct children (`connectNearest`). A direct
+  # child is the first configuration beneath the evaluation, on each
+  # path down, that is not structural: systems and structural
+  # configurations between them pass the additions on.
+  #
+  # `structural` is true for a configuration that groups the
+  # configurations nested in it, as the structural integration of
+  # caisson does. It is recorded on the manifest as `structural`. Such a
+  # configuration is no direct child: it receives no additions through
+  # `forDirectChildren` and no setting of `unsafeCrossChildReferences`
+  # through it. It passes both on to the configurations declared in it
+  # (`directLevelsOf`). The additions it gives through
+  # `forDirectChildren` follow those it passes on, and the settings it
+  # makes there replace those that reached it. Each of
   # the three may hold `unsafeCrossChildReferences`, by class a
   # boolean. Set through `forChildren`, it applies to the
   # configurations of the class nested in this one at any depth.
@@ -1621,6 +1664,7 @@ let
       recordFromEvaluation ? [ ],
       perSystem ? false,
       system ? null,
+      structural ? false,
     }:
     { name, parent }:
     let
@@ -1645,11 +1689,16 @@ let
       # `name` beneath `parent`.
       baseUnder =
         parent:
-        connectNearest class crossChildLevels parent
+        connectNearest { inherit class structural; } crossChildLevels parent
         // checkedRecord
         // {
           _type = "caisson-manifest";
-          inherit type class parent;
+          inherit
+            type
+            class
+            parent
+            structural
+            ;
           ancestors = (parent.ancestors or [ ]) ++ [ parent ];
           # The nearest ancestor of each integration. A lib is the root
           # of the chain and no integration, so it is not among them.
