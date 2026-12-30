@@ -4350,6 +4350,61 @@ let
       && levelOf top.children.group.off.children.stub.unread == null
       && selected top.children.layout.disk.children.stub.under == [ ];
 
+    # `excludedDefaultModuleImports` of each container is handed down as
+    # its `extraDefaultModuleImports` is, and the manifest holds the
+    # entries in force as `excludedDefaultModuleImports`: through
+    # `forChildren` to every configuration of the class beneath, through
+    # `forNearestChildren` to the nearest ones, and through
+    # `forDirectChildren` to the direct children. Each container records
+    # the field, empty where the evaluation gives none.
+    lifecycleExclusionsAreHandedDownByContainer =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        exclusion = file: value: {
+          select = _lib: [ value ];
+          inherit file;
+        };
+        excluded =
+          manifest:
+          builtins.concatMap (entry: entry.select manifest.value.seenLib) (
+            manifest.excludedDefaultModuleImports.stub or [ ]
+          );
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.excludedDefaultModuleImports.stub = [ (exclusion "all.nix" "all") ];
+            forNearestChildren.excludedDefaultModuleImports.stub = [ (exclusion "near.nix" "nearest") ];
+            forDirectChildren.excludedDefaultModuleImports.stub = [ (exclusion "direct.nix" "direct") ];
+            children.stub.child = classed "stub" "stub" lib (lib: {
+              children.stub.grandchild = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.layout = classed "group" "group" lib (lib: {
+              children.stub.inside = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        child = top.children.stub.child;
+      in
+      excluded child == [
+        "all"
+        "nearest"
+        "direct"
+      ]
+      && (builtins.elemAt child.excludedDefaultModuleImports.stub 1).nearest
+      && (builtins.elemAt child.excludedDefaultModuleImports.stub 2).direct
+      && excluded child.children.stub.grandchild == [ "all" ]
+      &&
+        excluded top.children.group.layout.children.stub.inside == [
+          "all"
+          "nearest"
+        ]
+      && child.forChildren.excludedDefaultModuleImports == { }
+      && child.forNearestChildren.excludedDefaultModuleImports == { }
+      && child.forDirectChildren.excludedDefaultModuleImports == { };
+
     # `unsafeCrossChildReferences.<class>` lets the configurations of
     # the class it reaches read the full evaluation of the level that
     # set it (`crossChildLevel`), where they would otherwise see only

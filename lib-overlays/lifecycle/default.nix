@@ -1109,6 +1109,7 @@ let
     defaultEcosystemSrc = null;
     defaultEcosystemSrcNames = null;
     defaultModuleImports = null;
+    excludedDefaultModuleImports = null;
     evalDataDirProjects = null;
     evalDataDirs = null;
     libOverlayProjects = null;
@@ -1192,29 +1193,64 @@ let
   # the descendants of that configuration inherit. So does it leave out the
   # entries a configuration received from its parent's
   # `forDirectChildren`, which carry `direct = true`.
+  #
+  # Every per-class list that the containers hand down
+  # (`handedDownFields`) is inherited the same way, in the manifest
+  # field that holds the lists in force.
   inheritedFrom =
     parent:
     let
       given = parent.forChildren or { };
-      defaultsAbove = builtins.mapAttrs (
-        _: builtins.filter (entry: !(entry.nearest or false) && !(entry.direct or false))
-      ) (parent.defaultModuleImports or { });
       level = namePathOf parent;
+      # The entries of the manifest field `field` of `parent` that its
+      # descendants inherit.
+      aboveOf =
+        field:
+        builtins.mapAttrs (
+          _: builtins.filter (entry: !(entry.nearest or false) && !(entry.direct or false))
+        ) (parent.${field} or { });
+      # The entries in force beneath `parent`, for each handed-down
+      # list whose manifest field `parent` holds, or beneath a parent
+      # that gives something to its descendants.
+      handedDown = builtins.listToAttrs (
+        builtins.concatMap (
+          container:
+          let
+            field = handedDownFields.${container};
+            above = aboveOf field;
+          in
+          if parent ? forChildren then
+            [
+              {
+                name = field;
+                value =
+                  above
+                  // builtins.mapAttrs (
+                    class: selections:
+                    (above.${class} or [ ]) ++ builtins.map (entry: entry // { inherit level; }) selections
+                  ) (given.${container} or { });
+              }
+            ]
+          else if parent ? ${field} then
+            [
+              {
+                name = field;
+                value = above;
+              }
+            ]
+          else
+            [ ]
+        ) (builtins.attrNames handedDownFields)
+      );
     in
     builtins.intersectAttrs inheritedFields parent
     // {
       nearestPending = nearestPendingBeneath parent;
     }
-    // (if parent ? defaultModuleImports then { defaultModuleImports = defaultsAbove; } else { })
+    // handedDown
     // (
       if parent ? forChildren then
         {
-          defaultModuleImports =
-            defaultsAbove
-            // builtins.mapAttrs (
-              class: selections:
-              (defaultsAbove.${class} or [ ]) ++ builtins.map (entry: entry // { inherit level; }) selections
-            ) (given.extraDefaultModuleImports or { });
           # Always present beneath such a parent, null where nothing
           # selects: listing the fields of a manifest then evaluates
           # no parent.
@@ -1240,37 +1276,77 @@ let
         { }
     );
 
-  # The additions for the nearest children that a manifest beneath
-  # `parent` receives, by class: those that reached `parent` and did
-  # not connect there, then those `parent` gives
-  # (`forNearestChildren.extraDefaultModuleImports`). An addition
+  # The per-class lists that `forChildren`, `forNearestChildren`, and
+  # `forDirectChildren` hand down, by the name of the field in each
+  # container, with the name of the manifest field that holds the
+  # entries in force at a configuration. Each reaches the
+  # configurations of its class by the rule of its container, and
+  # each entry is a record as `inheritedFrom` describes it:
+  #
+  # - `extraDefaultModuleImports`, additions to the default selection
+  #   of modules, in force as `defaultModuleImports`;
+  # - `excludedDefaultModuleImports`, modules removed from that
+  #   default selection, in force as `excludedDefaultModuleImports`.
+  #
+  # caisson-core reads no entry: the integration applies them.
+  handedDownFields = {
+    extraDefaultModuleImports = "defaultModuleImports";
+    excludedDefaultModuleImports = "excludedDefaultModuleImports";
+  };
+
+  # What the container `container` of an evaluation hands down,
+  # read from what its integration's `evaluate` returned: each list of
+  # `handedDownFields`, by class, empty where `evaluate` gives none.
+  handedDownOf =
+    evaluated: container:
+    builtins.listToAttrs (
+      builtins.map (field: {
+        name = field;
+        value = (evaluated.${container} or { }).${field} or { };
+      }) (builtins.attrNames handedDownFields)
+    );
+
+  # The entries for the nearest children that a manifest beneath
+  # `parent` receives, by field of `forNearestChildren`
+  # (`handedDownFields`) and then class: those that reached `parent`
+  # and did not connect there, then those `parent` gives. An entry
   # connects at a configuration of its class, so a configuration of
-  # class C passes on none of the additions for C that reached it. A
+  # class C passes on none of the entries for C that reached it. A
   # configuration of another class, a system, and a configuration
-  # with no class pass them on unchanged. Each entry is a default
-  # selection as `inheritedFrom` describes it, with `level`, the name
-  # path of the level that gave it, and `nearest = true`. The entries
-  # of a class are in tree order, those of the levels above first.
+  # with no class pass them on unchanged. Each entry is a record as
+  # `inheritedFrom` describes it, with `level`, the name path of the
+  # level that gave it, and `nearest = true`. The entries of a class
+  # are in tree order, those of the levels above first.
   nearestPendingBeneath =
     parent:
     let
-      reached = parent.nearestPending or { };
       connectedHere = parent.class or null;
-      passed = if connectedHere == null then reached else builtins.removeAttrs reached [ connectedHere ];
       level = namePathOf parent;
-      given = builtins.mapAttrs (
-        _:
-        builtins.map (
-          entry:
-          entry
-          // {
-            inherit level;
-            nearest = true;
-          }
-        )
-      ) ((parent.forNearestChildren or { }).extraDefaultModuleImports or { });
+      beneath =
+        container:
+        let
+          reached = (parent.nearestPending or { }).${container} or { };
+          passed = if connectedHere == null then reached else builtins.removeAttrs reached [ connectedHere ];
+          given = builtins.mapAttrs (
+            _:
+            builtins.map (
+              entry:
+              entry
+              // {
+                inherit level;
+                nearest = true;
+              }
+            )
+          ) ((parent.forNearestChildren or { }).${container} or { });
+        in
+        passed // builtins.mapAttrs (class: entries: (passed.${class} or [ ]) ++ entries) given;
     in
-    passed // builtins.mapAttrs (class: entries: (passed.${class} or [ ]) ++ entries) given;
+    builtins.listToAttrs (
+      builtins.map (container: {
+        name = container;
+        value = beneath container;
+      }) (builtins.attrNames handedDownFields)
+    );
 
   # Whether an evaluation sets `unsafeCrossChildReferences` for some
   # class in any of the three containers, read from what its
@@ -1395,8 +1471,10 @@ let
     crossChildLevels: parent:
     let
       inherited = inheritedFrom parent;
-      defaults = inherited.defaultModuleImports or { };
+      # The entries of the field `container` of `forDirectChildren`
+      # that reach the configuration.
       direct =
+        container:
         if structural then
           [ ]
         else
@@ -1409,8 +1487,28 @@ let
                 level = namePathOf level;
                 direct = true;
               }
-            ) (((level.forDirectChildren or { }).extraDefaultModuleImports or { }).${class} or [ ])
+            ) (((level.forDirectChildren or { }).${container} or { }).${class} or [ ])
           ) (directLevelsOf parent);
+      # Each handed-down list in force at the configuration, with the
+      # entries for its class that connect here.
+      connected = builtins.listToAttrs (
+        builtins.map (
+          container:
+          let
+            field = handedDownFields.${container};
+            inForce = inherited.${field} or { };
+          in
+          {
+            name = field;
+            value = inForce // {
+              ${class} =
+                (inForce.${class} or [ ])
+                ++ ((inherited.nearestPending.${container} or { }).${class} or [ ])
+                ++ direct container;
+            };
+          }
+        ) (builtins.attrNames handedDownFields)
+      );
       crossLevel =
         if !structural && crossChildLevels.direct ? ${class} then
           crossChildLevels.direct.${class}
@@ -1423,12 +1521,8 @@ let
       inherited
     else
       inherited
+      // connected
       // {
-        defaultModuleImports =
-          defaults
-          // {
-            ${class} = (defaults.${class} or [ ]) ++ (inherited.nearestPending.${class} or [ ]) ++ direct;
-          };
         crossChildLevel = crossLevel;
         crossChildLevelPath = if crossLevel == null then null else namePathOf crossLevel;
       };
@@ -1450,6 +1544,7 @@ let
     "defaultModuleImports"
     "directParent"
     "discoverArgs"
+    "excludedDefaultModuleImports"
     "forChildren"
     "forDirectChildren"
     "forNearestChildren"
@@ -1500,6 +1595,14 @@ let
   # at it as `defaultModuleImports`, each with the name path of the
   # level that gave it as `level`.
   #
+  # Each of the three containers may also hold
+  # `excludedDefaultModuleImports`, by class a list of records of the
+  # same shape, whose `select` returns the modules to remove from the
+  # default selection of that class. They reach the configurations
+  # beneath as the additions of their container do, and the manifest
+  # holds those in force as `excludedDefaultModuleImports`. The
+  # integration removes them (`handedDownFields`).
+  #
   # `class` is the module class of the evaluation, null for an
   # evaluation that has none. It is recorded on the manifest. `evaluate`
   # may also return `forNearestChildren`, what the evaluation gives the
@@ -1513,8 +1616,8 @@ let
   # configuration inherits. The configurations beneath such a
   # configuration do not inherit it. In `defaultModuleImports` such an
   # entry carries `nearest = true` beside its `level` and `file`. The
-  # additions on their way down are carried as `nearestPending`
-  # (`nearestPendingBeneath`).
+  # entries on their way down are carried as `nearestPending`, by
+  # field of the container and then class (`nearestPendingBeneath`).
   #
   # `evaluate` may also return `forDirectChildren`, with the same
   # per-class `extraDefaultModuleImports`, for the configurations of
@@ -1822,21 +1925,16 @@ let
                   outputs = builtins.seq childSystems (evaluated.outputs or { });
                   argsNeeded = evaluated.argsNeeded or { };
                   discoverArgs = evaluated.discoverArgs or ({ system }: null);
-                  forChildren = {
-                    extraDefaultModuleImports = (evaluated.forChildren or { }).extraDefaultModuleImports or { };
+                  forChildren = handedDownOf evaluated "forChildren" // {
                     defaultPkgs = (evaluated.forChildren or { }).defaultPkgs or null;
                     systems = childSystems;
                     unsafeCrossChildReferences = (evaluated.forChildren or { }).unsafeCrossChildReferences or { };
                   };
-                  forNearestChildren = {
-                    extraDefaultModuleImports =
-                      (evaluated.forNearestChildren or { }).extraDefaultModuleImports or { };
+                  forNearestChildren = handedDownOf evaluated "forNearestChildren" // {
                     unsafeCrossChildReferences =
                       (evaluated.forNearestChildren or { }).unsafeCrossChildReferences or { };
                   };
-                  forDirectChildren = {
-                    extraDefaultModuleImports =
-                      (evaluated.forDirectChildren or { }).extraDefaultModuleImports or { };
+                  forDirectChildren = handedDownOf evaluated "forDirectChildren" // {
                     unsafeCrossChildReferences =
                       (evaluated.forDirectChildren or { }).unsafeCrossChildReferences or { };
                   };
