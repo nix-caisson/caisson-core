@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Fails when Nix code reads the source tree of a flake through `self`,
-# as `self.outPath` or as `self + "/..."`. Nix parses `"${self}/..."` to
+# Fails when Nix code reads a flake's source tree through `self`, as
+# `self.outPath` or as `self + "/..."`. Nix parses `"${self}/..."` to
 # the second form, so the check refuses it too.
 #
 #   tests/self-out-path.sh [<root>]
 #
-# Reading `self` needs the names of the flake's outputs. A caisson top
-# computes those names from the registries, so a registry that reads
-# `self` can recurse. A composition reads its tree as `root.path` of
-# the manifest, the path that the call site gives `mkLib`.
+# Reading `self` needs the flake's output names. A caisson top computes
+# those names from the registries, so a registry that reads `self` can
+# recurse. A composition reads its tree as the manifest's `root.path`,
+# the path that the call site gives `mkLib`.
 #
 # The script parses each .nix file under <root> with
 # `nix-instantiate --parse`. The parser's output holds no comments, and
