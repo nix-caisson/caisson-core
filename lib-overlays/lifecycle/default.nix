@@ -558,8 +558,9 @@ let
     entry comes after the entries it imports, and each key appears
     once, where it first occurs. The last occurrence of a key supplies
     its overlay. Two occurrences of a key whose origins are both set
-    and differ are refused. An entry with no origin replaces, and is
-    replaced, like any other. An entry with no key is refused, and so
+    and differ are refused. An entry with no origin replaces an earlier
+    occurrence of its key, and a later occurrence replaces it. An entry
+    with no key is refused, and so
     is an entry with no `overlay` function.
 
     By convention, the entries named `default` (`default`,

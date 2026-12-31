@@ -2350,8 +2350,8 @@ let
       in
       throws (compose { entries = [ first ]; }).lib && !throws (compose { entries = [ loop ]; }).lib;
 
-    # An entry with no origin replaces an entry with an origin under the
-    # same key, and is replaced by one, as the last occurrence does.
+    # An entry with no origin replaces an earlier entry with an origin
+    # under the same key, and a later entry with an origin replaces it.
     composeEntryWithoutOriginReplacesAndIsReplaced =
       let
         withOrigin = {
@@ -5990,7 +5990,8 @@ let
 
     # A module file that holds a wrapper gets the closure applied to the
     # entry in its `imports`, as the same wrapper given directly does.
-    # The wrapper keeps its `_file`, inside the wrapper of the path.
+    # The module that `mkModule` returns for the path imports the
+    # wrapper, which keeps its `_file`.
     mkModuleAppliesTheClosureInsideAWrapperFile =
       let
         composed = core.mkLib {

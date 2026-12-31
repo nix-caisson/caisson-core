@@ -345,7 +345,8 @@ let
     before the entry. The first occurrence of a key fixes its position,
     and the last occurrence supplies its value. Two occurrences of a key
     whose origins are both set and differ are refused. An entry with no
-    origin replaces, and is replaced, like any other. A key already on
+    origin replaces an earlier occurrence of its key, and a later
+    occurrence replaces it. A key already on
     the walk's path is skipped, so import cycles end. An entry without a
     key cannot be imported. The entries without a key are applied after
     every keyed entry, in list order. Each overlay receives the finished
