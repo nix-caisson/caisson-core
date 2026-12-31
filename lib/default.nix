@@ -348,8 +348,8 @@ let
     origin replaces, and is replaced, like any other. A key already on
     the walk's path is skipped, so import cycles end. An entry without a
     key cannot be imported. The entries without a key are applied after
-    every keyed entry, in list order. Each overlay receives the finished library as
-    `final` and what the entries before it built as `prev`.
+    every keyed entry, in list order. Each overlay receives the finished
+    library as `final` and what the entries before it built as `prev`.
 
     The result has `lib`, the composed library; `layers`, the entry
     that each step applied, with what its overlay returned (`result`) and
