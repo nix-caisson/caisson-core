@@ -215,15 +215,14 @@ let
 
     # Examples
 
+    A configuration reads an entry of the registry by kind and name:
+
     ```nix
     caisson.children.flake-parts.checks =
       lib.caisson.flake-parts.mkConfiguration {
-        inherit
-          (lib.caisson.pins.flake-compat
-            lib.caisson.evalDataDirs.flake-pins.dev-dependencies
-          )
-          dependencies
-          ;
+        dependencies =
+          lib.caisson.pins.flake-compat
+            lib.caisson.evalDataDirs.flake-pins.dev-dependencies;
       };
     ```
   */
@@ -399,10 +398,10 @@ in
         `modules` the key is the class, and in `configs` it is the
         integration. caisson keeps no list of classes: the integration
         that evaluates a class names it in its declaration. Each entry
-        directory is registered through
+        directory is registered under its directory name, through
         [`lib.caisson.mkModule`](lib-caisson.md#lib.caisson.mkModule) of
-        the library the reader is read from, with the directory name as
-        the registry key.
+        the library the reader is read from. `mkModule` receives the
+        first-level directory name as the registry key.
 
         A reader belongs to the library it is read from, and it builds
         the registrations with the entry constructors of that library.

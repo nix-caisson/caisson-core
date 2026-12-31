@@ -52,7 +52,10 @@ let
     `nixpkgs-lib` integration finds its source this way. Such an overlay
     reads `prev.caisson-core` and not `prev.caisson`. It can apply
     before the caisson overlay that adds the names of `lib.caisson`,
-    and `prev.caisson` then lacks `ecosystemSrc`.
+    and `prev.caisson` then lacks `ecosystemSrc`. Where that overlay
+    applies first, `prev.caisson.ecosystemSrc` reads the composed
+    library, so an overlay whose names come from the source cannot
+    read it.
 
     # Inputs
 
@@ -729,7 +732,7 @@ let
     ```nix
     # the manifest of a flakeless caisson top
     manifestOf (import ./.)
-    # lib.caisson.libManifest
+    # lib.caisson.libManifest, for a lib that mkLib returns
     manifestOf lib
     ```
   */
@@ -5300,8 +5303,8 @@ in
         ([`withEvaluation`](lib-caisson.md#lib.caisson.withEvaluation)).
 
         - The **childless evaluation** leaves out the child
-          configurations. Its result has `childless = true` and no
-          `children`.
+          configurations. Its result has `childless = true` and an
+          empty `children`.
         - The **full evaluation** gives the manifest returned. It
           carries the childless evaluation result as
           `childlessManifest`, and children are finalized against that.
@@ -5314,7 +5317,8 @@ in
         configurations. It has these fields:
 
         - `extraDefaultModuleImports`, by class a list of selections,
-          each a function of a lib returning modules.
+          each a record `{ select; file; }`. `select` is a function of a
+          lib returning modules, and `file` is the file that gives it.
         - `excludedDefaultModuleImports`, by class a list of selections
           of the same shape. caisson hands them down as it hands down
           the additions, and the manifest holds those in force as
@@ -5696,8 +5700,9 @@ in
         composed later. It reads the sources that its project pins as
         `closure-lib.caisson.dependencies.<name>`, which is read from
         `closure-lib.caisson.libManifest.dependencies`. caisson reads
-        the `imports` list during registration, so `imports` names
-        registry entries as strings and does not read `closure-lib`.
+        the `imports` list during registration, so `imports` does not
+        read `closure-lib`. It names registry entries as strings, or
+        holds entries.
 
         The `mkModule` in the closure belongs to the defining project,
         so the modules that an overlay makes get the dependencies and
