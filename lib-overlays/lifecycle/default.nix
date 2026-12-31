@@ -557,9 +557,9 @@ let
     [`lib.caisson.pkgOverlays`](lib.md#liboverlays-pkgoverlays). Each
     entry comes after the entries it imports, and each key appears
     once, where it first occurs. A key found through more than one path
-    is a single entry when each has the same origin. Entries with
-    different origins under the same key are refused. So is an entry
-    with no key, or with no `overlay` function.
+    is a single entry when each has the same origin. Entries under the
+    same key whose origins are both set and differ are refused. So is
+    an entry with no key, or with no `overlay` function.
 
     By convention, the entries named `default` (`default`,
     `<project>/default`) are the default selection, as for modules.
@@ -3121,11 +3121,13 @@ let
           if requiresImport then
             # `key` mirrors the module system's identity for path imports: the
             # same file passed through mkModule at two sites deduplicates
-            # the same way importing the same path twice would.
+            # the same way importing the same path twice would. A file
+            # that holds a wrapper gets the closure applied inside it, as
+            # a wrapper given directly does.
             {
               _file = freeformModule;
               key = builtins.toString freeformModule;
-              imports = [ (applyClosure (builtins.import freeformModule)) ];
+              imports = [ (moduleMap applyClosure (builtins.import freeformModule)) ];
             }
           else
             moduleMap applyClosure freeformModule

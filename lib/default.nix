@@ -344,10 +344,11 @@ let
     collected by a depth-first walk in which an entry's imports come
     before the entry. The first occurrence of a key fixes its position,
     and the last occurrence supplies its value. Two occurrences of a key
-    with different origins are refused. A key already on the walk's path
-    is skipped, so import cycles end. An entry without a key cannot be
-    imported. The entries without a key are applied after every keyed
-    entry, in list order. Each overlay receives the finished library as
+    whose origins are both set and differ are refused. An entry with no
+    origin replaces, and is replaced, like any other. A key already on
+    the walk's path is skipped, so import cycles end. An entry without a
+    key cannot be imported. The entries without a key are applied after
+    every keyed entry, in list order. Each overlay receives the finished library as
     `final` and what the entries before it built as `prev`.
 
     The result has `lib`, the composed library; `layers`, the entry

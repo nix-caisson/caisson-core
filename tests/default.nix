@@ -2350,6 +2350,34 @@ let
       in
       throws (compose { entries = [ first ]; }).lib && !throws (compose { entries = [ loop ]; }).lib;
 
+    # An entry with no origin replaces an entry with an origin under the
+    # same key, and is replaced by one, as the last occurrence does.
+    composeEntryWithoutOriginReplacesAndIsReplaced =
+      let
+        withOrigin = {
+          key = "k";
+          origin = "/a.nix";
+          overlay = _final: _prev: { v = "a"; };
+        };
+        withoutOrigin = {
+          key = "k";
+          overlay = _final: _prev: { v = "b"; };
+        };
+      in
+      (compose {
+        entries = [
+          withOrigin
+          withoutOrigin
+        ];
+      }).lib.v == "b"
+      &&
+        (compose {
+          entries = [
+            withoutOrigin
+            withOrigin
+          ];
+        }).lib.v == "a";
+
     lifecycleLocalModulesRegister =
       let
         composed = core.mkLib {
@@ -5959,6 +5987,22 @@ let
           "closure-lib"
           "mkModule"
         ];
+
+    # A module file that holds a wrapper gets the closure applied to the
+    # entry in its `imports`, as the same wrapper given directly does.
+    # The wrapper keeps its `_file`, inside the wrapper of the path.
+    mkModuleAppliesTheClosureInsideAWrapperFile =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+        };
+        module = composed.caisson-core.mkModule "nixos" ./fixtures/wrapped-module;
+        wrapper = builtins.head module.imports;
+        inner = builtins.head wrapper.imports;
+      in
+      module.key == toString ./fixtures/wrapped-module
+      && wrapper._file == ./fixtures/wrapped-module/default.nix
+      && (inner { config = { }; }).config.marker == true;
 
     lifecycleProjectsRegisterAsUnits =
       let
