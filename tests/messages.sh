@@ -293,6 +293,10 @@ refuses "systems that are not a list name what they are" \
   "((import ./.).mkLib { dependencies = { }; systems = \"x86_64-linux\"; }).caisson-core.libManifest" \
   "\`[ \"x86_64-linux\" ]\`), but got a string."
 
+refuses "systems given as an integer are called an int" \
+  "((import ./.).mkLib { dependencies = { }; systems = 3; }).caisson-core.libManifest" \
+  "\`[ \"x86_64-linux\" ]\`), but got an int."
+
 conventionsWith() {
   printf '((import ./.).mkLib ({ dependencies = { }; conventions = (import ./.).defaultDirs; } // %s)).caisson-core.libManifest' "$1"
 }
@@ -310,8 +314,13 @@ refuses "conventions with a root whose path is null names root and the root read
 refuses "conventions that is not a function names what was found" \
   "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = { }; }')" \
   "mkLib expects \`conventions\` to be a function of the root's path" \
-  "but got a" \
-  "set."
+  "but got" \
+  "a set."
+
+refuses "conventions given as an integer are called an int" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = 3; }')" \
+  "mkLib expects \`conventions\` to be a function of the root's path" \
+  "an int."
 
 refuses "conventions that returns something other than an attribute set names what it returned" \
   "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = _: [ ]; }')" \
@@ -329,8 +338,8 @@ for argument in modules configs libOverlays pkgOverlays pkgSets evalDataDirs sou
   refuses "the $argument field of conventions, not a function, names conventions and the field" \
     "$(registryWith "conventions = path: { $argument = path + \"/$argument\"; };")" \
     "mkLib expects the \`$argument\` field that \`conventions\` returns to be a function" \
-    "but got a" \
-    "path."
+    "but got" \
+    "a path."
 
   refuses "the $argument argument, not a function, names the argument" \
     "$(registryWith "$argument = ./$argument;")" \
@@ -352,8 +361,8 @@ refuses "a kind of sourceDirs from conventions that is not an attribute set name
 refuses "a pkgSets field of conventions that returns something other than an attribute set names conventions" \
   "$(registryWith 'conventions = _: { pkgSets = _: [ ]; };').pkgSets" \
   "mkLib expects the \`pkgSets\` field that \`conventions\` returns to return an attribute set of package" \
-  "returned a" \
-  "list."
+  "but it returned" \
+  "a list."
 
 # A root whose `outPath` is null: the refusal names `outPath` and
 # what it found where the out path is read, such as to state a pin
