@@ -2,76 +2,10 @@
 #
 # The directory readers: registrations derived from the layout the
 # conventions fix, so a tree that keeps the layout names only the
-# directory.
-#
-#   mkModules ./modules        reads <dir>/<key>/<name> into the
-#                              registrations by registry key that mkLib
-#                              takes as `modules` and as `configs`; the
-#                              leaf is `caisson-core.mkModule` of the
-#                              library, given the registry key, applied
-#                              to the directory of the entry. The key
-#                              is the class under `modules` and the
-#                              integration under `configs`.
-#   mkLibOverlays ./lib-overlays
-#                              reads <dir>/<name> into the registrations
-#                              mkLib takes as `libOverlays`; the leaf is
-#                              `caisson-core.mkLibOverlay` of the
-#                              library, applied to the directory of the
-#                              entry.
-#   mkPkgOverlays ./pkg-overlays
-#                              reads <dir>/<name> into the registrations
-#                              mkLib takes as `pkgOverlays`; the leaf is
-#                              `caisson-core.mkPkgOverlay` of the
-#                              library, applied to the directory of the
-#                              entry.
-#   mkEvalDataDirs ./eval-data-dirs
-#                              reads <dir>/<kind>/<name> into the
-#                              kind-keyed registrations mkLib takes as
-#                              `evalDataDirs`; the leaf is
-#                              `caisson-core.mkEvalDataDir` of the
-#                              library, applied to the directory of the
-#                              entry.
-#   mkSourceDirs ./source-dirs reads <dir>/<kind>/<name> into the
-#                              kind-keyed registrations mkLib takes as
-#                              `sourceDirs`; the leaf is
-#                              `caisson-core.mkSourceDir` of the
-#                              library, applied to the directory of the
-#                              entry.
-#   defaultDirs ./.            gives, for the path of a root, the mkLib
-#                              arguments `modules`, `configs`,
-#                              `libOverlays`, `pkgOverlays`,
-#                              `evalDataDirs` and `sourceDirs`, each
-#                              the reader above applied to the
-#                              directory of that name under the path
-#                              (`modules`, `configs`, `lib-overlays`,
-#                              `pkg-overlays`, `eval-data-dirs`,
-#                              `source-dirs`). It is a `conventions`
-#                              for mkLib, which calls it with the
-#                              `path` of its `root`.
-#
-# The entry constructors of the two directory registries:
-#
-#   mkEvalDataDir ./dir        the path itself, a part of the tree it
-#                              is in, which an evaluation reads (a
-#                              flake.lock a pin reader reads, a key
-#                              file a configuration reads). It is not
-#                              copied to the store: a read-only
-#                              evaluation, such as
-#                              `nix flake check --no-build`, computes a
-#                              store copy without making it, and a
-#                              read through that copy fails.
-#   mkSourceDir ./dir          the directory copied to a separate store
-#                              path, named `<name>-source` after the
-#                              directory, so a derivation that takes it
-#                              as `src` depends on that directory alone
-#                              and not on the whole tree it is in. Each
-#                              byte of the name that a store path name
-#                              may not hold is replaced with `-`, a
-#                              store path name that would begin with
-#                              `.-` or `..-` has those dots replaced
-#                              with `-`, and the name is cut to the 211
-#                              bytes a store path name may have
-#                              (`sourceStoreNameOf`).
+# directory. The readers (`mkModules`, `mkLibOverlays`,
+# `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`), `defaultDirs`,
+# and the entry constructors of the two directory registries
+# (`mkEvalDataDir`, `mkSourceDir`) carry doc comments below.
 #
 # Neither constructor filters files. mkLib checks the kinds and the
 # entries of both registries, local and contributed: each kind is an
@@ -252,6 +186,46 @@ let
         but got a ${builtins.typeOf path}.
       '';
 
+  /**
+    The `evalDataDirs` registry entry for a directory that
+    evaluation reads, such as a `flake.nix` and `flake.lock` that a pin
+    reader reads, or a key file that a NixOS configuration reads.
+
+    `mkEvalDataDir` returns the path itself, a part of the tree it is
+    in. It does not copy the path to the store.
+    `nix flake check --no-build` evaluates in read-only mode, where a
+    copy to the store is computed and never made. A read through such a
+    copy fails there with "path '…' is not valid". A read through the
+    path itself succeeds. The constructor filters no files, and it
+    refuses a value that is not a path. Nothing in the registry is for
+    secrets: an entry is in the store whenever the tree that contains
+    it is.
+
+    # Inputs
+
+    `path`
+
+    : The directory.
+
+    # Type
+
+    ```
+    mkEvalDataDir :: Path -> Path
+    ```
+
+    # Examples
+
+    A configuration reads a registry entry by kind and name:
+
+    ```nix
+    caisson.children.flake-parts.checks =
+      lib.caisson.flake-parts.mkConfiguration {
+        dependencies =
+          lib.caisson.pins.flake-compat
+            lib.caisson.evalDataDirs.flake-pins.dev-dependencies;
+      };
+    ```
+  */
   mkEvalDataDir = path: dataDirPath "mkEvalDataDir" "./eval-data-dirs/ssh-keys/admins" path;
 
   # The name of the store path of a source directory: the name of the
@@ -291,8 +265,49 @@ let
     else
       builtins.replaceStrings [ "." ] [ "-" ] (builtins.head leading) + builtins.elemAt leading 1;
 
-  # A source directory registers under the name of its directory, and
-  # its store path is named from that name.
+  /**
+    The `sourceDirs` registry entry for a directory of files
+    meant to end up in the store, such as the source of a package, a
+    wallpaper, or a web root.
+
+    `mkSourceDir` copies the directory to a separate store path. A
+    derivation that takes it as `src` therefore depends on that
+    directory alone and not on the whole tree it is in. The store path
+    is named `<name>-source` after the directory. In that name, each
+    byte that a store path name may not contain is replaced with `-`, so a
+    non-ASCII character gives one `-` per byte. A store path name may
+    not begin with `.-` or `..-`. In a name that would begin that way,
+    the leading dots are replaced with `-` too. A store path name may
+    have at most 211 bytes, so a directory name longer than 204 bytes is
+    cut to 204 bytes. The registry entry keeps the directory name.
+
+    The copy is only passed to derivations, so it evaluates under
+    `nix flake check --no-build` too. A read of a file through it during
+    evaluation fails there, as any read through a copy does. The
+    constructor filters no files, and it refuses a value that is not a
+    path. Nothing in the registry is for secrets: an entry is copied
+    into the store.
+
+    # Inputs
+
+    `path`
+
+    : The directory.
+
+    # Type
+
+    ```
+    mkSourceDir :: Path -> String
+    ```
+
+    # Examples
+
+    A repository whose crate is its root directory registers it by hand:
+
+    ```nix
+    sourceDirs = lib: { rust-crates.app = lib.caisson.mkSourceDir ./.; };
+    ```
+  */
   mkSourceDir =
     path:
     let
@@ -315,9 +330,47 @@ let
     lib: dir:
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
-  # The mkLib arguments that the layout ties to a directory under
-  # `root`, the path of a root. Each takes its reader from the library
-  # mkLib hands it, as a call site written by hand does.
+  /**
+    The `mkLib` arguments that the layout assigns a directory under a
+    path: `modules`, `configs`, `libOverlays`, `pkgOverlays`,
+    `evalDataDirs`, and `sourceDirs`. Each is a function of a library
+    that applies that library's reader to the directory of that
+    name under the path (`modules`, `configs`, `lib-overlays`,
+    `pkg-overlays`, `eval-data-dirs`, and `source-dirs`).
+
+    `defaultDirs` is a `conventions` for `mkLib`, which calls it with its
+    `root`'s `path`.
+    [`lib.caisson.conventions`](lib-caisson.md#lib.caisson.conventions)
+    gives the same functions plus `pkgSets`. By default,
+    `lib.caisson.mkLib` takes `lib.caisson.conventions` when the call
+    leaves `conventions` out and gives a root whose `path` is not null.
+
+    # Inputs
+
+    `root`
+
+    : The path that contains the directories.
+
+    # Type
+
+    ```
+    defaultDirs :: Path -> {
+      modules :: Lib -> AttrsOf (AttrsOf Module);
+      configs :: Lib -> AttrsOf (AttrsOf Module);
+      libOverlays :: Lib -> AttrsOf LibOverlay;
+      pkgOverlays :: Lib -> AttrsOf PkgOverlay;
+      evalDataDirs :: Lib -> AttrsOf (AttrsOf Path);
+      sourceDirs :: Lib -> AttrsOf (AttrsOf String);
+    }
+    ```
+
+    # Examples
+
+    ```nix
+    (lib.caisson.defaultDirs ./.).modules lib
+    => lib.caisson.mkModules ./modules
+    ```
+  */
   defaultDirs = root: {
     modules = lib: lib.caisson-core.mkModules (root + "/modules");
     configs = lib: lib.caisson-core.mkModules (root + "/configs");
@@ -333,10 +386,195 @@ in
   # constructors it uses are those of that lib.
   overlay = final: prev: {
     caisson-core = (prev.caisson-core or { }) // {
+      /**
+        Reads a directory of modules or configurations, such as
+        `modules/` or `configs/`, into the registry that `mkLib` takes
+        as `modules` or as `configs`. A project with the layout that
+        [Repository layout](../layout.md) describes passes one reader
+        for each directory.
+
+        `mkModules` reads `<dir>/<key>/<name>/default.nix`. The first
+        directory level is the registry key, whatever its name. In
+        `modules` the key is the class, and in `configs` it is the
+        integration. caisson keeps no list of classes: the integration
+        that evaluates a class declares it. Each entry
+        directory is registered under its directory name, through
+        [`lib.caisson.mkModule`](lib-caisson.md#lib.caisson.mkModule),
+        taken from the library the reader is read from. `mkModule` receives the
+        first-level directory name as the registry key.
+
+        A reader belongs to the library it is read from, and it builds
+        the registrations with that library's entry constructors.
+        Each registry function passed to `mkLib` receives a library, so a
+        call takes the reader from it and passes the directory. The
+        readers, [`lib.caisson.mkEvalDataDir`](lib-caisson.md#lib.caisson.mkEvalDataDir),
+        and [`lib.caisson.mkSourceDir`](lib-caisson.md#lib.caisson.mkSourceDir)
+        are the registered `caisson-core/readers` entry. A composition
+        that registers another entry under that name reads its
+        directories with that entry.
+
+        An entry is a directory that holds a `default.nix`, or a symlink
+        to such a directory. A reader reads a symlink as what it points
+        to. Any other entry in a directory being read is listed under
+        its name, and reading it throws an error. Such an entry may be a
+        `README.md`, a directory without a `default.nix`, a symlink to a
+        file, or a symlink that points to nothing. The error names the
+        entry and says what the directory may contain. A stray entry at the
+        first level is listed as a class with one entry under the
+        same name. Listing the directory does not throw, so an output
+        that reads no such entry builds. The `registries` check reads
+        every registry entry and lists each entry that throws, so by
+        default `nix flake check` fails while a directory contains such an
+        entry. A stray file cannot silently vanish from a registry.
+
+        A directory that does not exist registers nothing, and the reader
+        gives the empty set. In a flake, a directory that git does not
+        track is not in the flake source, so it registers nothing too. A
+        path that exists and is not a directory is refused. A project
+        with another layout writes the registration by hand.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkModules :: Path -> AttrsOf (AttrsOf Module)
+        ```
+
+        # Examples
+
+        ```nix
+        modules = lib: lib.caisson.mkModules ./modules;
+        configs = lib: lib.caisson.mkModules ./configs;
+        ```
+      */
       mkModules = mkModules final;
+      /**
+        Reads a directory of library overlays, `<dir>/<name>/default.nix`,
+        into the registry that `mkLib` takes as `libOverlays`. Each entry
+        directory is built with
+        [`lib.caisson.mkLibOverlay`](lib-caisson.md#lib.caisson.mkLibOverlay),
+        taken from the library the reader is read from. Entries, stray entries,
+        and a missing directory are read as
+        [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules)
+        reads them.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkLibOverlays :: Path -> AttrsOf LibOverlay
+        ```
+
+        # Examples
+
+        ```nix
+        libOverlays = lib: lib.caisson.mkLibOverlays ./lib-overlays;
+        ```
+      */
       mkLibOverlays = mkLibOverlays final;
+      /**
+        Reads a directory of package overlays, `<dir>/<name>/default.nix`,
+        into the registry that `mkLib` takes as `pkgOverlays`. Each entry
+        directory is built with
+        [`lib.caisson.mkPkgOverlay`](lib-caisson.md#lib.caisson.mkPkgOverlay),
+        taken from the library the reader is read from. Entries, stray entries,
+        and a missing directory are read as
+        [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules)
+        reads them.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkPkgOverlays :: Path -> AttrsOf PkgOverlay
+        ```
+
+        # Examples
+
+        ```nix
+        pkgOverlays = lib: lib.caisson.mkPkgOverlays ./pkg-overlays;
+        ```
+      */
       mkPkgOverlays = mkPkgOverlays final;
+      /**
+        Reads a directory of evaluation data directories,
+        `<dir>/<kind>/<name>/`, into the registry that `mkLib` takes as
+        `evalDataDirs`. The first directory level is the kind, whatever
+        its name, and caisson keeps no list of kinds. Each entry directory
+        is built with
+        [`lib.caisson.mkEvalDataDir`](lib-caisson.md#lib.caisson.mkEvalDataDir),
+        taken from the library the reader is read from.
+
+        An entry is any directory, or a symlink to a directory, whatever
+        it contains. Any other entry is listed under its name and throws
+        when it is read. A stray entry at the first level is listed as a
+        kind with one entry under the same name. A missing directory registers
+        nothing, as for
+        [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules).
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkEvalDataDirs :: Path -> AttrsOf (AttrsOf Path)
+        ```
+
+        # Examples
+
+        ```nix
+        evalDataDirs = lib: lib.caisson.mkEvalDataDirs ./eval-data-dirs;
+        ```
+      */
       mkEvalDataDirs = mkEvalDataDirs final;
+      /**
+        Reads a directory of source directories, `<dir>/<kind>/<name>/`,
+        into the registry that `mkLib` takes as `sourceDirs`. The first
+        directory level is the kind, whatever its name, and caisson keeps
+        no list of kinds. Each entry directory is built with
+        [`lib.caisson.mkSourceDir`](lib-caisson.md#lib.caisson.mkSourceDir),
+        taken from the library the reader is read from. Entries, stray entries,
+        and a missing directory are read as
+        [`lib.caisson.mkEvalDataDirs`](lib-caisson.md#lib.caisson.mkEvalDataDirs)
+        reads them.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkSourceDirs :: Path -> AttrsOf (AttrsOf String)
+        ```
+
+        # Examples
+
+        ```nix
+        sourceDirs = lib: lib.caisson.mkSourceDirs ./source-dirs;
+        ```
+      */
       mkSourceDirs = mkSourceDirs final;
       inherit
         defaultDirs
