@@ -261,7 +261,7 @@ let
           builtins.throw ''
             Library overlays are `{ imports, overlay }` attrsets (build them
             with mkLibOverlay, or use another flake's exported overlays), but
-            composition encountered a ${builtins.typeOf raw}.
+            composition encountered ${if builtins.isInt raw then "an" else "a"} ${builtins.typeOf raw}.
           ''
         else if isKeyed raw && registry ? ${raw.key} then
           registry.${raw.key}
@@ -453,7 +453,7 @@ let
                 builtins.throw ''
                   ${provenance}mkLibOverlay expects a function taking the closure attrset
                   (`{ closure-lib, mkLibOverlay, mkModule, ... }:`) as its first arg
-                  list, but got a ${builtins.typeOf reified}. Register already-built overlays
+                  list, but got ${if builtins.isInt reified then "an" else "a"} ${builtins.typeOf reified}. Register already-built overlays
                   directly instead of wrapping them in mkLibOverlay.
                 '';
           in
@@ -471,7 +471,7 @@ let
               ${provenance}After the closure arg list, a lib overlay is an
               `{ imports ? [ ], overlay }` attrset: put the `final: prev:` function
               under `overlay`, and any overlays it depends on under `imports`. Got
-              a ${builtins.typeOf applied} instead.
+              ${if builtins.isInt applied then "an" else "a"} ${builtins.typeOf applied} instead.
             ''
         );
     in
@@ -522,7 +522,7 @@ let
               builtins.throw ''
                 ${provenance}mkPkgOverlay expects a function taking the closure attrset
                 (`{ closure-lib, mkPkgOverlay, ... }:`) as its first arg
-                list, but got a ${builtins.typeOf reified}. Register already-built package
+                list, but got ${if builtins.isInt reified then "an" else "a"} ${builtins.typeOf reified}. Register already-built package
                 overlays through `projects` instead of wrapping them in mkPkgOverlay.
               '';
         in
@@ -541,7 +541,7 @@ let
             ${provenance}After the closure arg list, a package overlay is an
             `{ imports ? [ ], overlay }` attrset: put the package set overlay
             (`final: prev:`) under `overlay`, and the package overlays it depends
-            on under `imports`. Got a ${builtins.typeOf applied} instead.
+            on under `imports`. Got ${if builtins.isInt applied then "an" else "a"} ${builtins.typeOf applied} instead.
           '';
     in
     mkPkgOverlay;
@@ -606,7 +606,7 @@ let
           };
     in
     if !builtins.isList selection then
-      builtins.throw "caisson-core.pkgOverlaysFor expects a list of package overlay entries (e.g. `[ registry.default ]`), but got a ${builtins.typeOf selection}."
+      builtins.throw "caisson-core.pkgOverlaysFor expects a list of package overlay entries (e.g. `[ registry.default ]`), but got ${if builtins.isInt selection then "an" else "a"} ${builtins.typeOf selection}."
     else
       let
         walked = (compose { entries = builtins.map check selection; }).meta;
@@ -1007,7 +1007,7 @@ let
           if isCallable child then
             "a function that does not take exactly `{ name, parent }`"
           else
-            "a ${builtins.typeOf child}"
+            "${if builtins.isInt child then "an" else "a"} ${builtins.typeOf child}"
         }, where a configuration is expected: a function of
         `{ name, parent }` returning a manifest, as an integration's
         `mkConfiguration` builds it.
@@ -1401,7 +1401,7 @@ let
     }:
     child:
     if !(isDeferredConfiguration child) then
-      builtins.throw "${what} is declared with a ${builtins.typeOf child} where caisson-core.deferChild expects a deferred configuration (`mkDeferredConfiguration`)."
+      builtins.throw "${what} is declared with ${if builtins.isInt child then "an" else "a"} ${builtins.typeOf child} where caisson-core.deferChild expects a deferred configuration (`mkDeferredConfiguration`)."
     else
       child.record
       // {
@@ -1516,7 +1516,7 @@ let
         if !(builtins.isAttrs given) then
           builtins.throw "caisson-deferred: the args given at ${
             if path == [ ] then "the top" else builtins.concatStringsSep "." path
-          } are a ${builtins.typeOf given}, where `argsNeeded` declares an attribute set of args."
+          } are ${if builtins.isInt given then "an" else "a"} ${builtins.typeOf given}, where `argsNeeded` declares an attribute set of args."
         else
           given
           // builtins.mapAttrs (
@@ -3111,7 +3111,7 @@ let
                 builtins.throw ''
                   ${provenance}mkModule expects a module function taking the
                   closure attrset (`{ closure-lib, mkModule, ... }:`) as
-                  its first arg list, but got a ${builtins.typeOf m}.${
+                  its first arg list, but got ${if builtins.isInt m then "an" else "a"} ${builtins.typeOf m}.${
                     if builtins.isAttrs m then
                       " An attribute set is\n"
                       + "taken only as a wrapper, with `_file` and a single entry in `imports`,\n"
@@ -3247,7 +3247,7 @@ let
           else
             builtins.throw ''
               mkLib expects `dependencies` to be an attribute set of pinned trees keyed
-              by name, as a pin reader returns it, but got a ${builtins.typeOf resolvedArgs.dependencies}.
+              by name, as a pin reader returns it, but got ${if builtins.isInt resolvedArgs.dependencies then "an" else "a"} ${builtins.typeOf resolvedArgs.dependencies}.
             '';
 
         rawRoot = resolvedArgs.root or null;
@@ -3276,8 +3276,8 @@ let
             builtins.throw ''
               mkLib expects `root` to be the identity of the tree being built, an
               attribute set with at least `outPath`, or null for a composition that
-              is not a top, but got a
-              ${if builtins.isAttrs rawRoot then "set without outPath" else builtins.typeOf rawRoot}.
+              is not a top, but got
+              ${if builtins.isAttrs rawRoot then "a set without outPath" else "${if builtins.isInt rawRoot then "an" else "a"} ${builtins.typeOf rawRoot}"}.
             '';
 
         # The registry arguments that `conventions` gives for the root's
@@ -3297,8 +3297,8 @@ let
           else if !builtins.isFunction rawConventions then
             builtins.throw ''
               mkLib expects `conventions` to be a function of the root's path that
-              returns the registry arguments by name, such as `defaultDirs`, but got a
-              ${builtins.typeOf rawConventions}.
+              returns the registry arguments by name, such as `defaultDirs`, but got
+              ${if builtins.isInt rawConventions then "an" else "a"} ${builtins.typeOf rawConventions}.
             ''
           else if root == null then
             builtins.throw ''
@@ -3316,7 +3316,7 @@ let
           else if !builtins.isAttrs result then
             builtins.throw ''
               mkLib expects `conventions` to return the registry arguments as an
-              attribute set, but it returned a ${builtins.typeOf result} for the root's
+              attribute set, but it returned ${if builtins.isInt result then "an" else "a"} ${builtins.typeOf result} for the root's
               path `${builtins.toString root.path}`.
             ''
           else
@@ -3518,7 +3518,7 @@ let
               else if value == null then
                 "null"
               else
-                "a ${builtins.typeOf value}";
+                "${if builtins.isInt value then "an" else "a"} ${builtins.typeOf value}";
             entryOf =
               name: entry:
               let
@@ -3577,7 +3577,7 @@ let
             builtins.throw ''
               mkLib expects `upgrades` to be an attribute set of default updaters keyed by
               dependency name, `{ colmena = { updater = "tag"; args.pattern = "^v[0-9.]+$"; }; }`,
-              but got a ${builtins.typeOf given'}.
+              but got ${if builtins.isInt given' then "an" else "a"} ${builtins.typeOf given'}.
             ''
           else if unknown != [ ] then
             builtins.throw ''
@@ -3683,7 +3683,7 @@ let
           else if !(builtins.isList rawSystems) then
             builtins.throw ''
               mkLib expects `systems` to be a list of system strings (e.g.
-              `[ "x86_64-linux" ]`), but got a ${builtins.typeOf rawSystems}.
+              `[ "x86_64-linux" ]`), but got ${if builtins.isInt rawSystems then "an" else "a"} ${builtins.typeOf rawSystems}.
             ''
           else if refused != null then
             builtins.throw ''
@@ -3709,7 +3709,7 @@ let
             builtins.throw ''
               mkLib expects `name` to be the string naming the project, which is
               also the namespace it contributes to the composed library (e.g.
-              `"my-project"`, read as `lib.my-project`), but got a ${builtins.typeOf rawName}.
+              `"my-project"`, read as `lib.my-project`), but got ${if builtins.isInt rawName then "an" else "a"} ${builtins.typeOf rawName}.
             ''
           else if projectNameProblems rawName != [ ] then
             builtins.throw ''
@@ -3750,7 +3750,7 @@ let
             if !builtins.isAttrs selected then
               builtins.throw ''
                 mkLib expects `projects` to return an attribute set of the consumed
-                projects keyed by project name, but it returned a ${builtins.typeOf selected}.
+                projects keyed by project name, but it returned ${if builtins.isInt selected then "an" else "a"} ${builtins.typeOf selected}.
               ''
             else if refused != [ ] then
               builtins.throw ''
@@ -3763,8 +3763,8 @@ let
             builtins.throw ''
               mkLib expects `projects` to be a function of `dependencies` returning
               the consumed projects keyed by project name,
-              `dependencies: { inherit (dependencies) my-dep; }`, but got a
-              ${builtins.typeOf rawProjects}.
+              `dependencies: { inherit (dependencies) my-dep; }`, but got
+              ${if builtins.isInt rawProjects then "an" else "a"} ${builtins.typeOf rawProjects}.
             '';
 
         # The consumed projects, refused when two of them, or one of them
@@ -4157,15 +4157,15 @@ let
             else
               builtins.throw ''
                 mkLib expects `defaultEcosystemSrc` to return an attribute set of
-                ecosystem sources keyed by their exact names, but it returned a
-                ${builtins.typeOf selected}.
+                ecosystem sources keyed by their exact names, but it returned
+                ${if builtins.isInt selected then "an" else "a"} ${builtins.typeOf selected}.
               ''
           else
             builtins.throw ''
               mkLib expects `defaultEcosystemSrc` to be a function of `dependencies`
               returning the source of each ecosystem by its exact name,
-              `dependencies: { nixpkgs-lib = dependencies.nixpkgs; }`, but got a
-              ${builtins.typeOf rawEcosystems}.
+              `dependencies: { nixpkgs-lib = dependencies.nixpkgs; }`, but got
+              ${if builtins.isInt rawEcosystems then "an" else "a"} ${builtins.typeOf rawEcosystems}.
             '';
 
         # The name of the pinned source `defaultEcosystemSrc` selects
@@ -4195,8 +4195,8 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument "modules"} to be a function taking the bootstrap
               library (`lib: { ... }`), usually
-              `lib: lib.caisson-core.mkModules ./modules`, but got a
-              ${builtins.typeOf rawModules}. Take the argument and ignore it
+              `lib: lib.caisson-core.mkModules ./modules`, but got
+              ${if builtins.isInt rawModules then "an" else "a"} ${builtins.typeOf rawModules}. Take the argument and ignore it
               (`_lib: { ... }`) if you do not need it.
             '';
         # A value given where a data directory registry holds a kind or
@@ -4254,14 +4254,14 @@ let
               builtins.throw ''
                 mkLib expects ${registryArgument argument} to return an attribute set of directories
                 keyed by kind and then name (`{ <kind>.<name> = path; }`), but it
-                returned a ${builtins.typeOf registered}.
+                returned ${if builtins.isInt registered then "an" else "a"} ${builtins.typeOf registered}.
               ''
           else
             builtins.throw ''
               mkLib expects ${registryArgument argument} to be a function that takes the bootstrap
               library and returns directories by kind and then name
-              (`lib: { <kind>.<name> = path; }`), usually `${usual}`, but got a
-              ${builtins.typeOf raw}. A directory registered by hand is made with
+              (`lib: { <kind>.<name> = path; }`), usually `${usual}`, but got
+              ${if builtins.isInt raw then "an" else "a"} ${builtins.typeOf raw}. A directory registered by hand is made with
               the entry constructor the library carries, such as
               `lib: { <kind>.<name> = lib.caisson-core.${constructor} ./dir; }`.
             '';
@@ -4322,7 +4322,7 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument argument} to return an attribute set of ${what}
               keyed by ${group} and then name (`{ <${group}>.<name> = ./module.nix; }`), but it
-              returned a ${builtins.typeOf registered}.
+              returned ${if builtins.isInt registered then "an" else "a"} ${builtins.typeOf registered}.
             '';
 
         # Returns the registrations that the `libOverlays` or
@@ -4354,7 +4354,7 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument argument} to return an attribute set of ${what}
               entries keyed by name (`{ <name> = lib.caisson-core.${constructor} ./x; }`),
-              but it returned a ${builtins.typeOf registered}.
+              but it returned ${if builtins.isInt registered then "an" else "a"} ${builtins.typeOf registered}.
             '';
 
         # The data directory registries: consumed projects' entries
@@ -4382,8 +4382,8 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument "configs"} to be a function taking the bootstrap
               library (`lib: { ... }`), usually
-              `lib: lib.caisson-core.mkModules ./configs`, but got a
-              ${builtins.typeOf rawConfigs}. Take the argument and ignore it
+              `lib: lib.caisson-core.mkModules ./configs`, but got
+              ${if builtins.isInt rawConfigs then "an" else "a"} ${builtins.typeOf rawConfigs}. Take the argument and ignore it
               (`_lib: { ... }`) if you do not need it.
             '';
         # The lib overlay registrations, from the core lib, which
@@ -4395,8 +4395,8 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument "libOverlays"} to be a function taking the core
               library (`lib: { <name> = lib.caisson-core.mkLibOverlay ./x; }`),
-              usually `lib: lib.caisson-core.mkLibOverlays ./lib-overlays`, but got a
-              ${builtins.typeOf rawLibOverlays}. Take the argument and ignore it
+              usually `lib: lib.caisson-core.mkLibOverlays ./lib-overlays`, but got
+              ${if builtins.isInt rawLibOverlays then "an" else "a"} ${builtins.typeOf rawLibOverlays}. Take the argument and ignore it
               (`_lib: { ... }`) if you only register already-built overlays.
             '';
 
@@ -4410,8 +4410,8 @@ let
             builtins.throw ''
               mkLib expects ${registryArgument "pkgOverlays"} to be a function taking the bootstrap
               library (`lib: { <name> = lib.caisson-core.mkPkgOverlay ./x; }`),
-              usually `lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays`, but got a
-              ${builtins.typeOf rawPkgOverlays}.
+              usually `lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays`, but got
+              ${if builtins.isInt rawPkgOverlays then "an" else "a"} ${builtins.typeOf rawPkgOverlays}.
             '';
 
         # The package overlay registry: consumed projects' entries, then
@@ -4560,7 +4560,7 @@ let
               mkLib expects `libOverlayImports` to be a function taking the core
               lib and returning the entries to compose
               (`lib: [ lib.caisson-core.libManifest.libOverlays.<name> ]`), but
-              got a ${builtins.typeOf rawLibOverlayImports}.
+              got ${if builtins.isInt rawLibOverlayImports then "an" else "a"} ${builtins.typeOf rawLibOverlayImports}.
             '';
         # `extraLibOverlayImports` adds to that selection, the default
         # or the one `libOverlayImports` gives.
@@ -4572,7 +4572,7 @@ let
               mkLib expects `extraLibOverlayImports` to be a function taking the
               core lib and returning the entries to compose beside the selection
               (`lib: [ lib.caisson-core.libManifest.libOverlays.<name> ]`), but
-              got a ${builtins.typeOf rawExtraLibOverlayImports}.
+              got ${if builtins.isInt rawExtraLibOverlayImports then "an" else "a"} ${builtins.typeOf rawExtraLibOverlayImports}.
             '';
         # A selection returned by `libOverlayImports` or
         # `extraLibOverlayImports`: a list whose elements are entries,
@@ -4587,7 +4587,7 @@ let
           if !(builtins.isList selection) then
             builtins.throw ''
               mkLib expects `${what}` to return a list of registered
-              entries, but it returned a ${builtins.typeOf selection}.
+              entries, but it returned ${if builtins.isInt selection then "an" else "a"} ${builtins.typeOf selection}.
             ''
           else if refused != null then
             builtins.throw ''
@@ -4722,7 +4722,7 @@ let
                 builtins.throw ''
                   mkLib expects ${registryArgument "pkgSets"} to be a function taking the library
                   with the registrations (`lib: { <name> = <package config>; }`),
-                  but got a ${builtins.typeOf rawPkgSets}.
+                  but got ${if builtins.isInt rawPkgSets then "an" else "a"} ${builtins.typeOf rawPkgSets}.
                 '';
           in
           if builtins.isAttrs declared then
@@ -4745,8 +4745,8 @@ let
           else
             builtins.throw ''
               mkLib expects ${registryArgument "pkgSets"} to return an attribute set of package
-              configs keyed by config name, but it returned a
-              ${builtins.typeOf declared}.
+              configs keyed by config name, but it returned
+              ${if builtins.isInt declared then "an" else "a"} ${builtins.typeOf declared}.
             '';
 
         fullManifest = registeredManifest // {
@@ -4800,7 +4800,7 @@ let
           if !builtins.isAttrs given then
             builtins.throw ''
               caisson-core.withManifests expects an attribute set of phase
-              manifests (`{ pkgsManifest = <manifest>; }`), but got a ${builtins.typeOf given}.
+              manifests (`{ pkgsManifest = <manifest>; }`), but got ${if builtins.isInt given then "an" else "a"} ${builtins.typeOf given}.
             ''
           else
             let

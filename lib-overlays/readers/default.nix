@@ -183,7 +183,7 @@ let
     else
       builtins.throw ''
         caisson-core.${what} expects a path, such as `${example}`,
-        but got a ${builtins.typeOf path}.
+        but got ${if builtins.isInt path then "an" else "a"} ${builtins.typeOf path}.
       '';
 
   /**
