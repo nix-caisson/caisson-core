@@ -9,8 +9,8 @@ let
 
   /**
     The attribute set with an attribute for each name in a list, whose
-    value is a function applied to the name, as `lib.attrsets.genAttrs`
-    of nixpkgs gives it.
+    value is a function applied to the name, as nixpkgs'
+    `lib.attrsets.genAttrs` gives it.
 
     # Inputs
 
@@ -49,7 +49,7 @@ let
 
   /**
     The attributes of a set for which a predicate of the name and the
-    value holds, as `lib.attrsets.filterAttrs` of nixpkgs gives them.
+    value is true, as nixpkgs' `lib.attrsets.filterAttrs` gives them.
     The predicate is called for every name. The values it keeps stay as
     lazy as they were.
 

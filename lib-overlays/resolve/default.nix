@@ -10,13 +10,13 @@
     caisson-core = (prev.caisson-core or { }) // {
       /**
         Resolves an [ecosystem source](../concepts/ecosystem-sources.md)
-        from layered places, and returns null when no place gives one.
+        from layered places, and returns null when no place gives a source.
 
         `resolve` tries `explicit` first, then `defaults.<name>`, then the
         dependency named exactly `name` in `dependencies`. A null
         `explicit` and a null default give no source, and the next place is
         used. `resolve` never throws: the caller decides what a null
-        result means. It is a plain function of builtins, so `mkLib` can
+        result means. It uses only builtins, so `mkLib` can
         resolve a source before the library it builds exists.
 
         # Inputs
@@ -62,16 +62,17 @@
       */
       resolve = builtins.import ./resolve.nix;
       /**
-        The name of the dependency that a selection of an ecosystem source
+        The name of the dependency that an ecosystem-source selection
         returns, or null for a selection that builds its value in another
         way, such as a directory inside a dependency.
 
         `selectedSourceName` applies `selection` to a copy of
         `dependencies` in which each dependency that is an attribute set
-        carries its name. It returns the name that the result carries. The
-        copy forces a dependency only where the selection reads it.
+        has its name added as an attribute. It returns the name recorded
+        in the result. The copy forces a dependency only where the
+        selection reads it.
         [`lib.caisson.integrations.ecosystemAccountOf`](lib-caisson-integrations.md#lib.caisson.integrations.ecosystemAccountOf)
-        reads the name of a source this way.
+        reads a source's name this way.
 
         # Inputs
 

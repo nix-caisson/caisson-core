@@ -11,7 +11,7 @@ let
 
   /**
     The elements of a list without repeats, each where it first occurs,
-    as `lib.lists.unique` of nixpkgs gives them.
+    as nixpkgs' `lib.lists.unique` gives them.
 
     # Inputs
 
@@ -38,7 +38,7 @@ let
 
   /**
     A function applied to the elements of two lists pairwise, as far as
-    the shorter list goes, as `lib.lists.zipListsWith` of nixpkgs
+    the shorter list goes, as nixpkgs' `lib.lists.zipListsWith`
     applies it.
 
     # Inputs
@@ -77,7 +77,7 @@ let
     builtins.genList (n: f (builtins.elemAt first n) (builtins.elemAt second n)) (if a < b then a else b);
 
   /**
-    The last element of a list, as `lib.lists.last` of nixpkgs gives it.
+    The last element of a list, as nixpkgs' `lib.lists.last` gives it.
     It refuses the empty list.
 
     # Inputs
@@ -107,7 +107,7 @@ let
       builtins.elemAt list (builtins.length list - 1);
 
   /**
-    A list without its last element, as `lib.lists.init` of nixpkgs
+    A list without its last element, as nixpkgs' `lib.lists.init`
     gives it. It refuses the empty list.
 
     # Inputs

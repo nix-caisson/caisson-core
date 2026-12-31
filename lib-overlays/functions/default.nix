@@ -9,15 +9,16 @@
 let
 
   /**
-    The arguments that a function's pattern names, as
-    `lib.trivial.functionArgs` of nixpkgs gives them: each name maps to
+    The arguments that a function's pattern names, as nixpkgs'
+    `lib.trivial.functionArgs` gives them: each name maps to
     whether it has a default. For a plain function it is what
     `builtins.functionArgs` gives. For a functor, an attribute set
     callable through `__functor`, it is the `__functionArgs` that
     [`lib.caisson.functions.setFunctionArgs`](lib-caisson.md#lib.caisson.functions.setFunctionArgs)
     recorded, or else the arguments of the function the functor
-    returns. This is the convention of the nixpkgs library, so a
-    function wrapped here reads the same there.
+    returns. This is the nixpkgs library's convention, so nixpkgs'
+    `lib.trivial.functionArgs` gives the same arguments for a function
+    wrapped with `setFunctionArgs`.
 
     # Inputs
 
@@ -57,8 +58,8 @@ let
   /**
     A function as a functor whose arguments, as
     [`lib.caisson.functions.functionArgs`](lib-caisson.md#lib.caisson.functions.functionArgs)
-    reads them, are the ones given, as `lib.trivial.setFunctionArgs` of
-    nixpkgs makes it.
+    reads them, are `args`, as nixpkgs' `lib.trivial.setFunctionArgs`
+    makes it.
 
     # Inputs
 

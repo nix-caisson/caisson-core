@@ -350,7 +350,7 @@ let
     entry, in list order. Each overlay receives the finished library as
     `final` and what the entries before it built as `prev`.
 
-    The result holds `lib`, the composed library; `layers`, the entry
+    The result has `lib`, the composed library; `layers`, the entry
     that each step applied, with what its overlay returned (`result`) and
     what it received (`prev`); and `meta`, with the keyed entries by key
     (`winners`), their order (`order`), and the number of entries without
@@ -381,7 +381,7 @@ let
     # Examples
 
     ```nix
-    (compose {
+    (lib.caisson.compose {
       entries = [
         {
           key = "greeting";
@@ -467,7 +467,7 @@ let
 
     `dependencies` (AttrSet; default `{ }`)
 
-    : The dependencies of the composition.
+    : The composition's dependencies.
 
     `defaultEcosystemSrc` (AttrSet; default `{ }`)
 
@@ -485,8 +485,8 @@ let
     # Examples
 
     ```nix
-    (compose {
-      entries = builtins.attrValues (coreEntries { });
+    (lib.caisson.compose {
+      entries = builtins.attrValues (lib.caisson.coreEntries { });
     }).lib.caisson-core
     ```
   */

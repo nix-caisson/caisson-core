@@ -47,8 +47,9 @@ let
 
     An overlay that adds names read from a source calls `ecosystemSrc`
     on `prev`. `prev.caisson-core.ecosystemSrc "nixpkgs-lib"` returns
-    the nixpkgs library source of the flake whose `mkLib` call composes
-    the overlay, whichever flake registered the overlay. The caisson
+    the nixpkgs library source that the flake whose `mkLib` call
+    composes the overlay supplies, whichever flake registered the
+    overlay. The caisson
     `nixpkgs-lib` integration finds its source this way. Such an overlay
     reads `prev.caisson-core` and not `prev.caisson`. It can apply
     before the caisson overlay that adds the names of `lib.caisson`,
@@ -72,8 +73,8 @@ let
     # Examples
 
     ```nix
-    # in an overlay `final: prev: { … }`: the source of the nixpkgs
-    # library that the composing flake supplies, or null
+    # in an overlay `final: prev: { … }`: the nixpkgs library source
+    # that the composing flake supplies, or null
     prev.caisson-core.ecosystemSrc "nixpkgs-lib"
     ```
   */
@@ -332,11 +333,11 @@ let
     overlays: compose { entries = builtins.concatMap flattenOverlay overlays; };
 
   /**
-    Composes a list of library overlay entries into a library, with no
-    `mkLib` call around them.
+    Composes a list of library overlay entries into a library, without
+    a `mkLib` call.
 
     The entries are composed over the empty attribute set, so the
-    library holds only what they add. Each entry is applied after the
+    library contains only what they add. Each entry is applied after the
     entries it imports, and each key is applied once, as in a
     selection. The composition has no registry, so a name given in
     place of an entry is refused.
@@ -556,7 +557,7 @@ let
     [`lib.caisson.pkgOverlays`](lib.md#liboverlays-pkgoverlays). Each
     entry comes after the entries it imports, and each key appears
     once, where it first occurs. A key found through more than one path
-    is a single entry when each carries the same origin. Entries with
+    is a single entry when each has the same origin. Entries with
     different origins under the same key are refused. So is an entry
     with no key, or with no `overlay` function.
 
@@ -584,7 +585,7 @@ let
 
     ```nix
     pkgOverlaysFor [ lib.caisson.pkgOverlays.default ]
-    => [ <the overlays default imports> <the overlay of default> ]
+    => [ <the overlays default imports> <default's overlay> ]
     ```
   */
   pkgOverlaysFor =
@@ -662,8 +663,8 @@ let
     a wrapper, an attribute set with `_file` and a single entry in
     `imports`, `importApply` applies the arguments to the module in
     `imports`. It keeps every other wrapper attribute as it is, such as
-    `_file`, `key`, `options`, and `config`. So the arguments arrive in
-    the function under a chain of such wrappers.
+    `_file`, `key`, `options`, and `config`. So the function under a
+    chain of such wrappers receives the arguments.
     [`mkModule`](lib-caisson.md#lib.caisson.mkModule) reads a module
     given as an attribute set the same way when it applies the closure.
 
@@ -671,7 +672,7 @@ let
 
     `module`
 
-    : The module: a path to a file that holds a function of the
+    : The module: a path to a file that contains a function of the
       arguments, the function itself, or a wrapper around either.
 
     `staticArgs`
@@ -713,7 +714,7 @@ let
       them that is filled in: `evalManifest` if set, else
       `pkgsManifest`, else `libManifest`.
 
-    A value carrying none of these returns null.
+    For a value with none of these, `manifestOf` returns null.
 
     # Inputs
 
@@ -769,9 +770,10 @@ let
 
     `namedKeys manifest name` is `<project>/<name>` for each project in
     the manifest's `projects`, in the order of their names, followed by
-    `name`. Each registry holds the ones registered in it. The default
-    selection of library overlays reads its keys from `namedKeys`, and
-    so do caisson's module selections and package overlay selections.
+    `name`. Each registry contains the keys of this list that are
+    registered in it. The default selection of library overlays reads
+    its keys from `namedKeys`, and so do caisson's module selections
+    and package overlay selections.
     A key with more than one `/` is not among them. A listed project
     `p` that re-exports the `default` of a project `u` it lists
     contributes `p/u/default`, and that entry is not named `default`
@@ -796,7 +798,11 @@ let
     # Examples
 
     ```nix
-    lib.caisson.namedKeys { projects = { caisson = caisson; }; } "default"
+    lib.caisson.namedKeys {
+      projects = {
+        caisson = caisson;
+      };
+    } "default"
     => [ "caisson/default" "default" ]
     ```
   */
@@ -810,8 +816,9 @@ let
   # `outPath` of a root comes from `self`, which needs the names of the
   # outputs.
   /**
-    Names the project whose source holds a file, so a position recorded
-    in a manifest can say which project the file belongs to.
+    Returns the name of the project whose source contains a file, so a
+    position recorded in a manifest can say which project the file
+    belongs to.
 
     It knows the sources that the library manifest knows. A project is
     named as the module keys and the `origin` of a history event name
@@ -820,18 +827,17 @@ let
     - A file under the directory of the `root` is in the project
       `name`. Where the manifest declares no `name`, the file is in no
       named project, and the result is null.
-    - A file under the `root` of the manifest of a project in
-      `projects`, or under the `outPath` of that project, is in the
-      project named by the `name` that its manifest declares. Where it
-      declares none, the project is the name it is listed under. A
-      project that a listed project lists is named the same way, at any
-      depth.
-    - A file under the `outPath` of a dependency is in the project that
-      the dependency name names.
+    - A file under the manifest `root` of a project in `projects`, or
+      under that project's `outPath`, is in the project named by the
+      `name` that its manifest declares. Where it declares none, the
+      project is the name it is listed under. A project that a listed
+      project lists is named the same way, however deeply nested.
+    - A file under a dependency's `outPath` is in the project named by
+      the dependency name.
 
-    The longest directory that holds the file decides. The directory of
-    the root is its `path`, and its `outPath` only where the `path` is
-    null. A file that no source holds gives null. Bound to a manifest,
+    The longest directory that contains the file decides. The directory
+    of the root is its `path`, and its `outPath` only where the `path`
+    is null. A file that no source contains gives null. Bound to a manifest,
     `projectOfFile` lists the sources once, so a caller binds it once
     and calls it for every file.
 
@@ -1021,7 +1027,7 @@ let
     Turns a declared configuration into its manifest by giving it the
     name and the parent it was declared under. The
     `caisson.children.<integration>` options and `mkLib` call it for
-    each configuration they hold. See
+    each configuration they contain. See
     [Nested configurations](../concepts/nested-configurations.md).
 
     A configuration gets its name and its parent from the place where
@@ -1041,16 +1047,16 @@ let
     a configuration called where no system is in force. `mkLib`
     finalizes each `pkgSets` entry this way, and the
     `caisson.children.<integration>` options finalize each of their
-    entries this way. The options hold a deferred configuration as an
-    entry instead
+    entries this way. The options store a deferred configuration as an
+    entry without finalizing it
     ([Deferred configurations](lib.md#deferred-configurations)).
 
     In the library of a full evaluation, `finalizeChild` hands a
     configuration that `mkConfiguration` built what the evaluation
     gives it through
     [`unsafeCrossChildReferences`](lib.md#manifest), attached to the
-    parent. The configuration takes that off the parent before it
-    records the parent, so no manifest holds it.
+    parent. The configuration removes that from the parent before it
+    records the parent, so no manifest contains it.
 
     # Inputs
 
@@ -1058,8 +1064,8 @@ let
 
     `name` (String; _required_)
 
-    : The attribute name under which the parent option holds the
-      configuration: `laptop` for `caisson.children.nixos.laptop`.
+    : The attribute name of the configuration in the parent option:
+      `laptop` for `caisson.children.nixos.laptop`.
 
     `parent` (Manifest; _required_)
 
@@ -1146,7 +1152,7 @@ let
     returns where no system is in force, an attribute set with
     `_type = "caisson-no-evaluations"`
     ([`mkConfiguration`](lib-caisson.md#lib.caisson.mkConfiguration)).
-    It holds the integration as `type`.
+    Its `type` attribute is the integration.
 
     # Inputs
 
@@ -1165,9 +1171,9 @@ let
 
   /**
     Makes a [deferred configuration](lib.md#deferred-configurations): a
-    configuration whose evaluation waits for args, the values that a
-    deployment tool supplies after the flake is evaluated, such as the
-    outputs of the resources that NixOps4 applies.
+    configuration that is evaluated only once it has args, the values
+    that a deployment tool supplies after the flake is evaluated, such
+    as the outputs of the resources that NixOps4 applies.
 
     A deferred configuration is a function of exactly
     `{ name, parent, args }`, where a configuration is a function of
@@ -1184,7 +1190,7 @@ let
     manifest does
     ([`mkConfiguration`](lib-caisson.md#lib.caisson.mkConfiguration)).
     [`deferChild`](lib-caisson.md#lib.caisson.deferChild) makes the
-    entry that a parent holds in its place.
+    entry that takes its place in a parent.
 
     # Inputs
 
@@ -1200,7 +1206,7 @@ let
 
     `record` (AttrSet; default `{ }`)
 
-    : Plain data that the entry carries, such as how the entry is
+    : Plain data in the entry, such as how the entry is
       published (`exportsTo`, under
       [`mkModuleConfiguration`](lib-caisson-integrations.md#lib.caisson.integrations.mkModuleConfiguration)).
 
@@ -1299,19 +1305,19 @@ let
   # receives carries `crossChildLevels`, as for `finalizeChild`; the
   # entry holds the parent without it.
   /**
-    Makes the entry that a parent holds for a
+    Makes the entry that a parent contains for a
     [deferred configuration](lib.md#deferred-configurations) in place of
     its manifest.
 
     caisson cannot finalize a deferred configuration while it evaluates
     the parent, because the parent has no args to give. The
-    `caisson.children.<integration>` options hold the entry that
-    `deferChild` makes in its place. The entry holds the `record` of the
-    deferred configuration, its name, its type, and its class. It holds
-    the childless manifest of the parent as `parent`, and the function
+    `caisson.children.<integration>` options contain the entry that
+    `deferChild` makes in its place. The entry contains the deferred
+    configuration's `record`, its name, its type, and its class. It has
+    the parent's childless manifest as `parent`, and the function
     `finalize`. Nothing in the entry is evaluated when the flake is
-    evaluated. The `history` and `inputs` of the parent leave the entry
-    out, and the entry passes no registries up.
+    evaluated. The entry is left out of the parent's `history` and
+    `inputs`, and the entry passes no registries up.
 
     `finalize { args, argsSource }` calls the deferred configuration
     with its name, its parent, and the args. It returns the
@@ -1319,13 +1325,13 @@ let
     function from an arg path, a list of names, to a sentence saying
     where the value in that path came from. A tool with a single source
     of values passes a function that ignores the path, such as
-    `_: "NixOps4"`. The manifest does not carry the arg values.
+    `_: "NixOps4"`. The manifest does not contain the arg values.
     `finalize` fills the args against the `argsNeeded` in the manifest
     it returns, so an arg that the caller did not give fails when it is
-    read, and names itself. Every caller that finalizes a deferred
-    configuration calls `finalize`. Those callers are the deployment
-    tool, a tool that walks the manifest tree ahead of time, and caisson
-    when it evaluates a parent that was given args.
+    read, with an error that names the arg. Every caller that finalizes
+    a deferred configuration calls `finalize`. Those callers are the
+    deployment tool, a tool that walks the manifest tree ahead of time,
+    and caisson when it evaluates a parent that was given args.
 
     A value that is not a deferred configuration is refused. In the
     library of a full evaluation, `deferChild` hands the configuration
@@ -1339,8 +1345,7 @@ let
 
     `name` (String; _required_)
 
-    : The attribute name that the parent option holds the configuration
-      under.
+    : The attribute name of the configuration in the parent option.
 
     `parent` (Manifest; _required_)
 
@@ -1367,7 +1372,7 @@ let
       -> AttrSet
     ```
 
-    The entry is the `record` of the deferred configuration, with these
+    The entry is the deferred configuration's `record`, with these
     attributes added:
 
     ```
@@ -1572,12 +1577,12 @@ let
     The name path of a manifest: the `{ type, name }` of each manifest
     below the caisson top, down to the manifest itself. The name path is
     the attribute path to the configuration under `children`, starting
-    from the manifest of the caisson top, and the `manifest` field of a
-    history event holds it ([`manifest`](lib.md#manifest)).
+    from the caisson top's manifest, and a history event's `manifest`
+    field contains it ([`manifest`](lib.md#manifest)).
 
     The caisson top is the first manifest of the chain that is a
     configuration, neither a lib nor a system. A caisson top evaluated
-    per system sits below its system. The caisson top, and each manifest
+    per system is below its system. The caisson top, and each manifest
     above it, have the empty path.
 
     # Inputs
@@ -2681,8 +2686,8 @@ let
     It keeps the last segment of every path, and beyond it only the
     segments where paths that end in the same name fork. Among those
     paths it drops the prefix they share and keeps the segment where
-    they first differ. That segment is the one nearest the caisson top
-    that separates them. It does the same within each branch.
+    they first differ. That is the segment nearest the caisson top that
+    separates them. It does the same within each branch.
 
     ```nix
     elide [
@@ -2705,9 +2710,9 @@ let
     # [ [ "a" "host-1" ] [ "b" "host-1" ] [ "host-2" ] ]
     ```
 
-    A path that ends at the fork has no segment there, so it keeps its
-    last segment alone. The paths that go on keep the segment where
-    they go on. The `toplevel` check of a NixOS configuration `laptop`
+    A path that ends where the paths fork has no segment there, so it
+    keeps its last segment alone. The paths that go on keep the segment
+    where they go on. The `toplevel` check of a NixOS configuration `laptop`
     and the `toplevel` check of the NixOS configuration `installer`
     nested in it fork below `laptop`, where the first path ends. So do
     the NixOS configuration `laptop` and a NixOS configuration `laptop`
@@ -2740,10 +2745,10 @@ let
     # ]
     ```
 
-    A name that is alone stays bare, whatever sits above it, so the
-    system above a configuration evaluated for a single system drops
-    out. A segment is kept as its name, or as `type/name` where the
-    branches of that fork hold the same name under more than one type.
+    A name that is alone stays bare, whatever is above it, so the
+    system above a configuration evaluated for a single system is
+    dropped. A segment is kept as its name, or as `type/name` where the
+    branches of that fork have the same name under more than one type.
     A segment is also kept as `type/name` where its name would make a
     path in its branch read the same as a path in another branch of
     that fork. A path reads as its kept segments written out with `/`
@@ -2788,17 +2793,17 @@ let
 
     The first fork has four branches: `nixos/a`, `structural/a`,
     `structural/nixos`, and `structural/c`. The branches `nixos/a` and
-    `structural/a` hold the name `a`, so each is kept as `type/name`.
-    The branch `structural/nixos` holds two paths, which fork again in
-    `a` and `b`. Kept as `nixos`, its first path would read `nixos/a/h`,
-    as the first path in the example does. So that branch is kept as
-    `structural/nixos`, in both of its paths. The branch `c` clashes
-    with nothing and keeps its name.
+    `structural/a` have the name `a`, so each is kept as `type/name`.
+    The branch `structural/nixos` contains two paths, which fork again
+    in `a` and `b`. Kept as `nixos`, its first path would read
+    `nixos/a/h`, as the first path in the example does. So that branch
+    is kept as `structural/nixos`, in each of its paths. The branch `c`
+    clashes with nothing and keeps its name.
 
-    Take two paths whose types and names hold no `/`. If they differ in
-    more than the type of the last segment, they give two names when
+    Take two paths whose types and names contain no `/`. If they differ
+    in more than the type of the last segment, they give two names when
     their kept segments are written out with `/`. Paths that give the
-    same name, and how the kept segments are written out, are for
+    same name, and how the kept segments are written out, are left to
     whoever publishes them
     ([`publish`](lib-caisson-integrations.md#lib.caisson.integrations.publish)).
 
@@ -2941,8 +2946,8 @@ let
     [`history`](lib.md#manifest), and returns the layers that define an
     attribute path in the lib, in the order they apply. The last layer
     defines the value that the lib has, and the earlier definitions are
-    shadowed. Each result carries the `key`, `index`, and `origin` of
-    its event. `value` is what the path holds after that layer.
+    shadowed. Each result has the `key`, `index`, and `origin` of its
+    event. `value` is the value of the path after that layer.
     `position` is where the layer binds the name, from
     `unsafeGetAttrPos`. It is kept only when it lies in the file the
     layer comes from, so a name that the layer computes, such as with
@@ -4915,13 +4920,13 @@ let
                       [`withManifests`](lib-caisson.md#lib.caisson.withManifests)
                       does, with `evalManifest` filled in.
 
-                      It binds the `finalizeChild` and `deferChild` of the
-                      rebuilt library to `crossChildLevels`, which holds what
+                      It binds the rebuilt library's `finalizeChild` and
+                      `deferChild` to `crossChildLevels`, which contains what
                       the evaluation gives the configurations it finalizes
                       through
                       [`unsafeCrossChildReferences`](lib.md#manifest). The
-                      binding is held in the closures of those two functions,
-                      and no attribute of the library holds it.
+                      binding exists in the closures of those functions, and
+                      no attribute of the library contains it.
                       `withManifests` keeps it.
                       [`mkConfiguration`](lib-caisson.md#lib.caisson.mkConfiguration)
                       builds the library of each evaluation with
@@ -5243,12 +5248,12 @@ in
         `mkConfiguration` with. It describes one module evaluation and
         what the evaluation records in the manifest. A project declares
         configurations with the `mkConfiguration` of an integration, not
-        with this one.
+        with this function.
 
         It builds the configuration of a module evaluation, which
         [`finalizeChild`](lib-caisson.md#lib.caisson.finalizeChild)
         calls with `{ name, parent }`. The configuration is an attribute
-        set that holds the integration as `type`. It is called through
+        set whose `type` is the integration. It is called through
         `__functor`. Reading `type` evaluates nothing of the
         configuration. Nothing is evaluated when it is called. The
         manifest that the configuration returns reads `value`,
@@ -5283,13 +5288,13 @@ in
           for what is handed to the evaluator. The events are read from
           the childless evaluation. The `history` of the manifest is the
           history of its parent followed by these events. Each event
-          there also carries the name path and the type of the manifest,
-          and the index of the event within its operation. The history
-          of the full manifest continues with what the configurations
+          there also has the name path and the type of the manifest, and
+          the index of the event within its operation. The history of
+          the full manifest continues with what the configurations
           nested in it add.
 
-        The manifest carries `argsNeeded` and `discoverArgs` from
-        `evaluate` as well. A configuration whose `evaluate` returns
+        The manifest also has `argsNeeded` and `discoverArgs` from
+        `evaluate`. A configuration whose `evaluate` returns
         neither takes no args, and its manifest has an empty
         `argsNeeded` and a `discoverArgs` that returns null
         ([Deferred configurations](lib.md#deferred-configurations)).
@@ -5305,11 +5310,11 @@ in
         - The **childless evaluation** leaves out the child
           configurations. Its result has `childless = true` and an
           empty `children`.
-        - The **full evaluation** gives the manifest returned. It
-          carries the childless evaluation result as
-          `childlessManifest`, and children are finalized against that.
-          So the `parent` and the `nearest.<integration>` of a child are
-          the childless manifest of the configuration that declares it.
+        - The **full evaluation** gives the manifest returned. It has
+          the childless evaluation result as `childlessManifest`, and
+          children are finalized against that. So a child has the
+          childless manifest of the configuration that declares it as
+          its `parent` and its `nearest.<integration>`.
 
         caisson evaluates a configuration with no children once.
 
@@ -5321,12 +5326,12 @@ in
           lib returning modules, and `file` is the file that gives it.
         - `excludedDefaultModuleImports`, by class a list of selections
           of the same shape. caisson hands them down as it hands down
-          the additions, and the manifest holds those in force as
+          the additions, and the manifest records those in force as
           `excludedDefaultModuleImports`. The integration removes their
           modules from the default selection.
         - `extraDefaultTags` and `excludedDefaultTags`, by class a list
           of `{ tags; file; }` records. caisson hands them down as it
-          hands down the selections, and the manifest holds those in
+          hands down the selections, and the manifest records those in
           force as `defaultTags` and `excludedDefaultTags`. The
           integration computes the tags of a configuration from them.
         - `defaultPkgs`, which selects the package set its children run
@@ -5338,7 +5343,7 @@ in
         They are read from the childless evaluation result and recorded
         on the manifest as `forChildren`. A child configuration inherits
         the selections its parent has, extended by what the parent gives
-        in `forChildren`. Its manifest holds the selections added by the
+        in `forChildren`. Its manifest records the selections added by the
         configurations above it as `defaultModuleImports`, those from
         the caisson top first. Each selection is an attribute set
         `{ select; file; level; }`:
@@ -5349,20 +5354,20 @@ in
 
         Each configuration extends the selections in turn. So the
         configurations nested in the configuration that added a
-        selection get it, at any depth when it was added through
-        `forChildren`, and so do their evaluation results for each
-        system.
+        selection get it, however deeply nested when it was added
+        through `forChildren`, and so do their evaluation results for
+        each system.
 
-        Both the childless and the full evaluation results carry these
+        The childless and the full evaluation results both have these
         attributes:
 
         - `type`, `name`, and `parent`;
         - `ancestors`, the configurations above this one as a list, from
-          the outermost down to the parent. It is the `ancestors` of the
-          parent, with the parent added last.
-        - `nearest`, an attribute set that holds, under each integration
+          the outermost down to the parent. It is the parent's
+          `ancestors` with the parent added last.
+        - `nearest`, an attribute set that has, under each integration
           name, the nearest configuration of that integration above this
-          one. It is the `nearest` of the parent, with the parent set
+          one. It is the parent's `nearest` with the parent set
           under its integration name. A lib is the start of the chain
           and has no integration, so it is not in `nearest`.
         - `inputs`;
@@ -5376,8 +5381,8 @@ in
         `perSystem = true`. caisson then evaluates a declared
         configuration for each system its parent evaluates its children
         for, and finalizing the configuration returns those evaluation
-        results by system. In the manifest tree the system sits above
-        the name:
+        results by system. In the manifest tree the system is above the
+        name:
 
         ```
         flake
@@ -5400,17 +5405,17 @@ in
         configuration declared under the `caisson.children.<integration>`
         option of another integration is refused whatever systems are in
         force, none included. The option reads `type` from the
-        configuration. A plain function of `{ name, parent }` holds no
+        configuration. A plain function of `{ name, parent }` has no
         `type`, so the option reads the integration from what calling it
-        returns. That result holds `type` whatever systems are in force.
+        returns. That result has `type` whatever systems are in force.
 
         Each evaluation result is a manifest as described above. It is
         named by its attribute name, such as `hostname2` for
-        `caisson.children.nixos.hostname2`, and carries its system as
+        `caisson.children.nixos.hostname2`, and has its system as
         `system`. Its parent is the system, a manifest of type `system`.
-        The full manifest of the parent holds each system under
+        The full manifest of the parent has each system under
         `children.system`, beside the configurations evaluated once for
-        every system, which stay under `children.<integration>`.
+        every system, which are under `children.<integration>`.
 
         When a configuration that is evaluated per system is nested in
         another configuration that is evaluated per system, the system
@@ -5418,11 +5423,11 @@ in
         configuration nested in a NixOS configuration has, by default,
         an evaluation result for each evaluation result of the NixOS
         configuration, for the same system. Each NixOS evaluation result
-        holds that system in its manifest as `systems`.
+        records that system in its manifest as `systems`.
 
         A parent changes this by returning `forChildren.systems`, the
         systems its per-system children are evaluated for. A NixOS
-        configuration that holds an image for another architecture
+        configuration that contains an image for another architecture
         states that architecture there. A configuration that is
         evaluated once can return a list the same way, to narrow what
         its children are evaluated for. The list has to come from the
@@ -5449,8 +5454,8 @@ in
         : The module class of the evaluation, or null for an evaluation
           that has none. The manifest records it as `class`. The
           additions that `forNearestChildren` and `forDirectChildren`
-          make for a class connect where a configuration of that class
-          is.
+          make for a class are applied where a configuration of that
+          class is.
 
         `record` (AttrSet; default `{ }`)
 
@@ -5462,9 +5467,9 @@ in
           Each is read from the `record` that `evaluate` returns. A field
           is null where that `record` leaves it out. The names are given
           beside `evaluate` because the fields of a manifest are known
-          before anything evaluates. caisson's integrations record the
-          checks of a configuration and the account of how it selected
-          its modules this way.
+          before anything is evaluated. caisson's integrations record a
+          configuration's checks and how it selected its modules this
+          way.
 
         `perSystem` (Bool; default `false`)
 
@@ -5474,7 +5479,7 @@ in
         `system` (Null | String; default `null`)
 
         : The system that a configuration evaluated once is evaluated
-          for, or null for none. The manifest holds it as `system`. The
+          for, or null for none. The manifest records it as `system`. The
           configurations nested in it are evaluated for that system
           only, unless it returns `forChildren.systems`. It has to be
           among the systems in force where the configuration is
@@ -5529,9 +5534,9 @@ in
         for a nested configuration.
 
         A caisson top has no parent that declares it under an attribute.
-        So its name is the name the composition declares on `mkLib`,
-        absent when it declares none, and its parent is the manifest of
-        the lib. A library that carries no manifest, because no `mkLib`
+        So its name is the name the composition declares in the `mkLib`
+        call, absent when it declares none, and its parent is the lib's
+        manifest. A library that has no manifest, because no `mkLib`
         composed it, is refused. The `mkTopConfiguration` of an
         integration is this followed by the step that turns the result
         into what a tool reads.
@@ -5554,8 +5559,8 @@ in
         Builds a
         [package overlay](../concepts/library-overlays.md#package-overlays-and-library-overlays)
         entry: a nixpkgs overlay that a project registers by name. The
-        package sets of the project, and those of the projects that list
-        the project, can then apply the overlay by that name.
+        project's package sets, and those of the projects that list it,
+        can then apply the overlay by that name.
 
         An entry is shaped like a library overlay entry, with a nixpkgs
         overlay under `overlay`. A file passed to `mkPkgOverlay` takes
@@ -5576,7 +5581,7 @@ in
 
         `freeformOverlay`
 
-        : A function of the closure, or a path to a file that holds it.
+        : A function of the closure, or a path to a file that contains it.
 
         # Type
 
@@ -5610,19 +5615,19 @@ in
         Takes a registry key and returns a `mkModule` bound to that key,
         which registers a module from a file that takes the
         [closure](../concepts/closed-over-dependencies.md). The module
-        can then use the dependencies and the library of its project in
-        whichever flake evaluates it. Each integration has a `mkModule`
+        can then use its project's dependencies and library in whichever
+        flake evaluates it. Each integration has a `mkModule`
         bound to its [module class](../concepts/module-classes.md).
 
         The registry key is the name of the first directory level that
         [`mkModules`](lib-caisson.md#lib.caisson.mkModules) reads. In
         `modules` it is the class. In `configs` it is the integration
         the configuration belongs to, which need not be the class:
-        `configs/flake-parts/<name>` holds modules of the `flake` class.
+        `configs/flake-parts/<name>` contains modules of the `flake` class.
         The key names the registry in messages about the module.
 
         The returned function applies the closure to a module given as a
-        function, or as a path to a file that holds the function. The
+        function, or as a path to a file that contains the function. The
         module takes the closure as its first argument set, and writes
         `{ ... }:` when it uses nothing of it. A plain module is
         imported or registered directly, without `mkModule`. A module
@@ -5650,7 +5655,7 @@ in
 
         `freeformModule`
 
-        : A function of the closure, or a path to a file that holds it.
+        : A function of the closure, or a path to a file that contains it.
 
         # Type
 
@@ -5678,13 +5683,13 @@ in
       /**
         Builds a library overlay entry from a file that takes the
         [closure](../concepts/closed-over-dependencies.md), so the
-        overlay can use the dependencies of its project wherever it is
+        overlay can use its project's dependencies wherever it is
         applied. A library overlay adds functions to the composed
         library, as [Library overlays](../concepts/library-overlays.md)
         describes.
 
         It applies the closure to an overlay given as a function, or as
-        a path to a file that holds the function. The built entry always
+        a path to a file that contains the function. The built entry always
         has `imports` and `overlay`, with `imports` defaulting to `[ ]`.
         An entry built from a file records the file as its `origin`. An
         overlay that is already built is registered directly, without
@@ -5701,12 +5706,12 @@ in
         `closure-lib.caisson.dependencies.<name>`, which is read from
         `closure-lib.caisson.libManifest.dependencies`. caisson reads
         the `imports` list during registration, so `imports` does not
-        read `closure-lib`. It names registry entries as strings, or
-        holds entries.
+        read `closure-lib`. It contains registry entry names as strings,
+        or entries.
 
         The `mkModule` in the closure belongs to the defining project,
-        so the modules that an overlay makes get the dependencies and
-        the library of that project. A library overlay does not add to
+        so the modules that an overlay makes get that project's
+        dependencies and library. A library overlay does not add to
         the module registry. See
         [Module classes](../concepts/module-classes.md) for the ways
         modules are added to it.
@@ -5715,7 +5720,7 @@ in
 
         `freeformOverlay`
 
-        : A function of the closure, or a path to a file that holds it.
+        : A function of the closure, or a path to a file that contains it.
 
         # Type
 

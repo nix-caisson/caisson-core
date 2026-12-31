@@ -187,7 +187,7 @@ let
       '';
 
   /**
-    The entry of the `evalDataDirs` registry for a directory that
+    The `evalDataDirs` registry entry for a directory that
     evaluation reads, such as a `flake.nix` and `flake.lock` that a pin
     reader reads, or a key file that a NixOS configuration reads.
 
@@ -198,8 +198,8 @@ let
     copy fails there with "path '…' is not valid". A read through the
     path itself succeeds. The constructor filters no files, and it
     refuses a value that is not a path. Nothing in the registry is for
-    secrets: an entry is in the store whenever the tree that holds it
-    is.
+    secrets: an entry is in the store whenever the tree that contains
+    it is.
 
     # Inputs
 
@@ -215,7 +215,7 @@ let
 
     # Examples
 
-    A configuration reads an entry of the registry by kind and name:
+    A configuration reads a registry entry by kind and name:
 
     ```nix
     caisson.children.flake-parts.checks =
@@ -266,7 +266,7 @@ let
       builtins.replaceStrings [ "." ] [ "-" ] (builtins.head leading) + builtins.elemAt leading 1;
 
   /**
-    The entry of the `sourceDirs` registry for a directory of files
+    The `sourceDirs` registry entry for a directory of files
     meant to end up in the store, such as the source of a package, a
     wallpaper, or a web root.
 
@@ -274,14 +274,14 @@ let
     derivation that takes it as `src` therefore depends on that
     directory alone and not on the whole tree it is in. The store path
     is named `<name>-source` after the directory. In that name, each
-    byte that a store path name may not hold is replaced with `-`, so a
+    byte that a store path name may not contain is replaced with `-`, so a
     non-ASCII character gives one `-` per byte. A store path name may
     not begin with `.-` or `..-`. In a name that would begin that way,
     the leading dots are replaced with `-` too. A store path name may
     have at most 211 bytes, so a directory name longer than 204 bytes is
     cut to 204 bytes. The registry entry keeps the directory name.
 
-    The copy only flows into derivations, so it evaluates under
+    The copy is only passed to derivations, so it evaluates under
     `nix flake check --no-build` too. A read of a file through it during
     evaluation fails there, as any read through a copy does. The
     constructor filters no files, and it refuses a value that is not a
@@ -331,17 +331,17 @@ let
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
   /**
-    The `mkLib` arguments that the layout ties to a directory under a
+    The `mkLib` arguments that the layout assigns a directory under a
     path: `modules`, `configs`, `libOverlays`, `pkgOverlays`,
     `evalDataDirs`, and `sourceDirs`. Each is a function of a library
-    that applies the reader of that library to the directory of that
+    that applies that library's reader to the directory of that
     name under the path (`modules`, `configs`, `lib-overlays`,
     `pkg-overlays`, `eval-data-dirs`, and `source-dirs`).
 
-    `defaultDirs` is a `conventions` for `mkLib`, which calls it with the
-    `path` of its `root`.
+    `defaultDirs` is a `conventions` for `mkLib`, which calls it with its
+    `root`'s `path`.
     [`lib.caisson.conventions`](lib-caisson.md#lib.caisson.conventions)
-    gives the same functions and `pkgSets` beside them. By default,
+    gives the same functions plus `pkgSets`. By default,
     `lib.caisson.mkLib` takes `lib.caisson.conventions` when the call
     leaves `conventions` out and gives a root whose `path` is not null.
 
@@ -349,7 +349,7 @@ let
 
     `root`
 
-    : The path that holds the directories.
+    : The path that contains the directories.
 
     # Type
 
@@ -397,19 +397,19 @@ in
         directory level is the registry key, whatever its name. In
         `modules` the key is the class, and in `configs` it is the
         integration. caisson keeps no list of classes: the integration
-        that evaluates a class names it in its declaration. Each entry
+        that evaluates a class declares it. Each entry
         directory is registered under its directory name, through
-        [`lib.caisson.mkModule`](lib-caisson.md#lib.caisson.mkModule) of
-        the library the reader is read from. `mkModule` receives the
+        [`lib.caisson.mkModule`](lib-caisson.md#lib.caisson.mkModule),
+        taken from the library the reader is read from. `mkModule` receives the
         first-level directory name as the registry key.
 
         A reader belongs to the library it is read from, and it builds
-        the registrations with the entry constructors of that library.
+        the registrations with that library's entry constructors.
         Each registry function passed to `mkLib` receives a library, so a
-        call takes the reader from it and names the directory. The
+        call takes the reader from it and passes the directory. The
         readers, [`lib.caisson.mkEvalDataDir`](lib-caisson.md#lib.caisson.mkEvalDataDir),
         and [`lib.caisson.mkSourceDir`](lib-caisson.md#lib.caisson.mkSourceDir)
-        are the registered entry `caisson-core/readers`. A composition
+        are the registered `caisson-core/readers` entry. A composition
         that registers another entry under that name reads its
         directories with that entry.
 
@@ -419,12 +419,12 @@ in
         its name, and reading it throws an error. Such an entry may be a
         `README.md`, a directory without a `default.nix`, a symlink to a
         file, or a symlink that points to nothing. The error names the
-        entry and says what the directory may hold. A stray entry at the
-        first level is listed as a class that holds one entry under the
+        entry and says what the directory may contain. A stray entry at the
+        first level is listed as a class with one entry under the
         same name. Listing the directory does not throw, so an output
         that reads no such entry builds. The `registries` check reads
         every registry entry and lists each entry that throws, so by
-        default `nix flake check` fails while a directory holds such an
+        default `nix flake check` fails while a directory contains such an
         entry. A stray file cannot silently vanish from a registry.
 
         A directory that does not exist registers nothing, and the reader
@@ -457,8 +457,8 @@ in
         Reads a directory of library overlays, `<dir>/<name>/default.nix`,
         into the registry that `mkLib` takes as `libOverlays`. Each entry
         directory is built with
-        [`lib.caisson.mkLibOverlay`](lib-caisson.md#lib.caisson.mkLibOverlay)
-        of the library the reader is read from. Entries, stray entries,
+        [`lib.caisson.mkLibOverlay`](lib-caisson.md#lib.caisson.mkLibOverlay),
+        taken from the library the reader is read from. Entries, stray entries,
         and a missing directory are read as
         [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules)
         reads them.
@@ -486,8 +486,8 @@ in
         Reads a directory of package overlays, `<dir>/<name>/default.nix`,
         into the registry that `mkLib` takes as `pkgOverlays`. Each entry
         directory is built with
-        [`lib.caisson.mkPkgOverlay`](lib-caisson.md#lib.caisson.mkPkgOverlay)
-        of the library the reader is read from. Entries, stray entries,
+        [`lib.caisson.mkPkgOverlay`](lib-caisson.md#lib.caisson.mkPkgOverlay),
+        taken from the library the reader is read from. Entries, stray entries,
         and a missing directory are read as
         [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules)
         reads them.
@@ -517,13 +517,13 @@ in
         `evalDataDirs`. The first directory level is the kind, whatever
         its name, and caisson keeps no list of kinds. Each entry directory
         is built with
-        [`lib.caisson.mkEvalDataDir`](lib-caisson.md#lib.caisson.mkEvalDataDir)
-        of the library the reader is read from.
+        [`lib.caisson.mkEvalDataDir`](lib-caisson.md#lib.caisson.mkEvalDataDir),
+        taken from the library the reader is read from.
 
-        An entry is any directory, or a symlink to one, whatever it holds.
-        Any other entry is listed under its name and throws when it is
-        read. A stray entry at the first level is listed as a kind that
-        holds one entry under the same name. A missing directory registers
+        An entry is any directory, or a symlink to a directory, whatever
+        it contains. Any other entry is listed under its name and throws
+        when it is read. A stray entry at the first level is listed as a
+        kind with one entry under the same name. A missing directory registers
         nothing, as for
         [`lib.caisson.mkModules`](lib-caisson.md#lib.caisson.mkModules).
 
@@ -551,8 +551,8 @@ in
         into the registry that `mkLib` takes as `sourceDirs`. The first
         directory level is the kind, whatever its name, and caisson keeps
         no list of kinds. Each entry directory is built with
-        [`lib.caisson.mkSourceDir`](lib-caisson.md#lib.caisson.mkSourceDir)
-        of the library the reader is read from. Entries, stray entries,
+        [`lib.caisson.mkSourceDir`](lib-caisson.md#lib.caisson.mkSourceDir),
+        taken from the library the reader is read from. Entries, stray entries,
         and a missing directory are read as
         [`lib.caisson.mkEvalDataDirs`](lib-caisson.md#lib.caisson.mkEvalDataDirs)
         reads them.

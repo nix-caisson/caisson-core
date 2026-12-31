@@ -10,8 +10,8 @@ let
   # `builtins.split` takes a regular expression, so every character of
   # `infix` is written in a form that matches only itself.
   /**
-    Whether a string occurs in another string, as
-    `lib.strings.hasInfix` of nixpkgs tells it. The empty string occurs
+    Whether a string occurs in another string, as nixpkgs'
+    `lib.strings.hasInfix` tells it. The empty string occurs
     in every string.
 
     # Inputs
