@@ -556,10 +556,12 @@ let
     A selection is a list of registry entries, such as entries of
     [`lib.caisson.pkgOverlays`](lib.md#liboverlays-pkgoverlays). Each
     entry comes after the entries it imports, and each key appears
-    once, where it first occurs. A key found through more than one path
-    is a single entry when each has the same origin. Entries with
-    different origins under the same key are refused. So is an entry
-    with no key, or with no `overlay` function.
+    once, where it first occurs. The last occurrence of a key supplies
+    its overlay. Two occurrences of a key whose origins are both set
+    and differ are refused. An entry with no origin replaces an earlier
+    occurrence of its key, and a later occurrence replaces it. An entry
+    with no key is refused, and so
+    is an entry with no `overlay` function.
 
     By convention, the entries named `default` (`default`,
     `<project>/default`) are the default selection, as for modules.
@@ -665,15 +667,17 @@ let
     `imports`. It keeps every other wrapper attribute as it is, such as
     `_file`, `key`, `options`, and `config`. So the function under a
     chain of such wrappers receives the arguments.
-    [`mkModule`](lib-caisson.md#lib.caisson.mkModule) reads a module
-    given as an attribute set the same way when it applies the closure.
+    [`mkModule`](lib-caisson.md#lib.caisson.mkModule) reads a wrapper
+    the same way when it applies the closure, whether the wrapper is
+    given directly or in a file.
 
     # Inputs
 
     `module`
 
-    : The module: a path to a file that contains a function of the
-      arguments, the function itself, or a wrapper around either.
+    : The module: a function of the arguments, a wrapper, or a path to
+      a file that contains either. The entry in the `imports` of a
+      wrapper takes the same forms.
 
     `staticArgs`
 
@@ -3121,11 +3125,13 @@ let
           if requiresImport then
             # `key` mirrors the module system's identity for path imports: the
             # same file passed through mkModule at two sites deduplicates
-            # the same way importing the same path twice would.
+            # the same way importing the same path twice would. A file
+            # that holds a wrapper gets the closure applied inside it, as
+            # a wrapper given directly does.
             {
               _file = freeformModule;
               key = builtins.toString freeformModule;
-              imports = [ (applyClosure (builtins.import freeformModule)) ];
+              imports = [ (moduleMap applyClosure (builtins.import freeformModule)) ];
             }
           else
             moduleMap applyClosure freeformModule
@@ -5632,11 +5638,13 @@ in
         `{ ... }:` when it uses nothing of it. A plain module is
         imported or registered directly, without `mkModule`. A module
         given as a path gets `_file`, and a `key` made from the path so
-        that the module system imports it once. A module can also be
-        given as a wrapper, an attribute set with `_file` and a single
-        entry in `imports`. Such a module gets the closure applied to the
-        module in `imports` and keeps its other attributes, as with
-        [`importApply`](lib-caisson.md#lib.caisson.importApply).
+        that the module system imports it once. A module can also be a
+        wrapper, an attribute set with `_file` and a single entry in
+        `imports`, given directly or as the contents of a file. A wrapper
+        gets the closure applied to the module in `imports` and keeps its
+        other attributes, as with
+        [`importApply`](lib-caisson.md#lib.caisson.importApply). The
+        entry in `imports` takes the same forms as the module.
 
         `closure-lib` is the composed library of the project that
         registered the module. The `mkModule` in the closure is bound to
@@ -5655,14 +5663,15 @@ in
 
         `freeformModule`
 
-        : A function of the closure, or a path to a file that contains it.
+        : A function of the closure, a wrapper, or a path to a file that
+          contains either.
 
         # Type
 
         ```
         mkModule ::
           String
-          -> Path | ({ closure-lib :: Lib; mkModule :: a; } -> Module)
+          -> Path | ({ closure-lib :: Lib; mkModule :: a; } -> Module) | AttrSet
           -> Module
         ```
 
