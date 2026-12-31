@@ -7,8 +7,37 @@
 { ... }:
 let
 
-  # The attribute set with a name for each element of `names`, whose
-  # value is `f` of the name.
+  /**
+    The attribute set with an attribute for each name in a list, whose
+    value is a function applied to the name, as `lib.attrsets.genAttrs`
+    of nixpkgs gives it.
+
+    # Inputs
+
+    `names`
+
+    : The names.
+
+    `f`
+
+    : The function that gives the value for a name.
+
+    # Type
+
+    ```
+    genAttrs :: [String] -> (String -> a) -> AttrsOf a
+    ```
+
+    # Examples
+
+    ```nix
+    genAttrs [ "a" "b" ] (name: "x-" + name)
+    => {
+      a = "x-a";
+      b = "x-b";
+    }
+    ```
+  */
   genAttrs =
     names: f:
     builtins.listToAttrs (
@@ -18,9 +47,38 @@ let
       }) names
     );
 
-  # The attributes of `set` for which `predicate name value` holds.
-  # The predicate is forced for every name; the values it keeps stay
-  # as lazy as they were.
+  /**
+    The attributes of a set for which a predicate of the name and the
+    value holds, as `lib.attrsets.filterAttrs` of nixpkgs gives them.
+    The predicate is called for every name. The values it keeps stay as
+    lazy as they were.
+
+    # Inputs
+
+    `predicate`
+
+    : The predicate, called with the name and the value.
+
+    `set`
+
+    : The attribute set.
+
+    # Type
+
+    ```
+    filterAttrs :: (String -> a -> Bool) -> AttrsOf a -> AttrsOf a
+    ```
+
+    # Examples
+
+    ```nix
+    filterAttrs (name: value: value > 1) {
+      a = 1;
+      b = 2;
+    }
+    => { b = 2; }
+    ```
+  */
   filterAttrs =
     predicate: set:
     builtins.removeAttrs set (

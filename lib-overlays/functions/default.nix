@@ -8,18 +8,82 @@
 { ... }:
 let
 
-  # The arguments a function names, as `builtins.functionArgs` gives
-  # them, for a plain function and for a function wrapped by
-  # `setFunctionArgs` alike. A wrapped function is an attribute set
-  # that is callable through `__functor` and states its arguments in
-  # `__functionArgs`; this is the convention of the library of
-  # nixpkgs, so a function wrapped here reads the same there.
+  /**
+    The arguments that a function's pattern names, as
+    `lib.trivial.functionArgs` of nixpkgs gives them: each name maps to
+    whether it has a default. For a plain function it is what
+    `builtins.functionArgs` gives. For a functor, an attribute set
+    callable through `__functor`, it is the `__functionArgs` that
+    [`lib.caisson.functions.setFunctionArgs`](lib-caisson.md#lib.caisson.functions.setFunctionArgs)
+    recorded, or else the arguments of the function the functor
+    returns. This is the convention of the nixpkgs library, so a
+    function wrapped here reads the same there.
+
+    # Inputs
+
+    `f`
+
+    : The function or functor.
+
+    # Type
+
+    ```
+    functionArgs :: (a -> b) -> AttrsOf Bool
+    ```
+
+    # Examples
+
+    ```nix
+    functionArgs (
+      {
+        a,
+        b ? 1,
+      }:
+      a
+    )
+    => {
+      a = false;
+      b = true;
+    }
+    ```
+  */
   functionArgs =
     f:
     if builtins.isAttrs f && f ? __functor then
       f.__functionArgs or (functionArgs (f.__functor f))
     else
       builtins.functionArgs f;
+
+  /**
+    A function as a functor whose arguments, as
+    [`lib.caisson.functions.functionArgs`](lib-caisson.md#lib.caisson.functions.functionArgs)
+    reads them, are the ones given, as `lib.trivial.setFunctionArgs` of
+    nixpkgs makes it.
+
+    # Inputs
+
+    `f`
+
+    : The function.
+
+    `args`
+
+    : The arguments to record, each name mapped to whether it has a
+      default.
+
+    # Type
+
+    ```
+    setFunctionArgs :: (a -> b) -> AttrsOf Bool -> AttrSet
+    ```
+
+    # Examples
+
+    ```nix
+    functionArgs (setFunctionArgs (args: args.a) { a = false; })
+    => { a = false; }
+    ```
+  */
   setFunctionArgs = f: args: {
     __functor = _self: f;
     __functionArgs = args;
