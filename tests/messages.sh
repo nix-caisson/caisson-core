@@ -541,6 +541,13 @@ refuses "mkModule of a wrapper with two entries in imports says a wrapper has a 
   "but got a set. An attribute set is" \
   "$wrapperRule"
 
+# A leaf of `argsNeeded` that `mkArg` did not make: the error names its
+# path, and it does not start with `caisson-deferred: needs`, which
+# tools take as a missing arg.
+refuses "a leaf of argsNeeded that is not an arg is refused with its path, even when the arg is given" \
+  "let core = lib.caisson-core; entry = core.deferChild { name = \"d\"; parent = core.libManifest; } (core.mkDeferredConfiguration { type = \"probe\"; configuration = { name, parent, args }: { _type = \"caisson-manifest\"; argsNeeded.api.token = \"the API token\"; seen = args; }; }); in (entry.finalize { args.api.token = \"given\"; argsSource = _: \"probe\"; }).seen.api.token" \
+  "error: caisson-deferred: \`argsNeeded\` holds a string at api.token, where a leaf is an arg that \`mkArg\` makes."
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1
