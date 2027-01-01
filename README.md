@@ -79,7 +79,7 @@ in
   the consumer's private patch layer: having no key, they can never
   be replaced by another entry.
 - **Application is a classic overlay fold.** `prev` is everything
-  accumulated so far; references through `final` see the finished
+  accumulated so far; references through `final` refer to the finished
   fixpoint. A law follows from the fixpoint itself: an overlay's
   output attribute *names* must not depend on `final`.
 - `compose` also returns `meta` (key order, winning entries, tail
@@ -117,10 +117,10 @@ core.selectedSourceName {
 ```
 
 It applies the selection to a copy of `dependencies` in which each
-dependency carries its name, and reads the name from the result. A
-selection that builds its value in another way, such as a directory
-inside a dependency, gives `null`. The copy forces a dependency only
-where the selection reads it.
+dependency carries its name, and returns the name that the result
+carries. A selection that builds its value in another way, such as a
+directory inside a dependency, gives `null`. The copy forces a
+dependency only where the selection uses it.
 
 ## The library lifecycle
 
@@ -131,7 +131,7 @@ modules over the empty seed, and injects the `caisson-core` namespace
 ```nix
 core.mkLib {
   # The tree's dependencies, which registered overlays and modules
-  # read from `closure-lib.caisson-core.libManifest.dependencies`, and
+  # get as `closure-lib.caisson-core.libManifest.dependencies`, and
   # the tree's root (see Dependencies and the root). Only
   # `dependencies` is required.
   dependencies = { };
@@ -142,8 +142,8 @@ core.mkLib {
                                       # (see Registering from directories)
   defaultEcosystemSrc = dependencies: { some-ecosystem = dependencies.some-pin; };
                           # the tree's default source per ecosystem, by
-                          # exact name, selected from `dependencies`; read back
-                          # with `ecosystemSrc`
+                          # exact name, selected from `dependencies`; returned
+                          # by `ecosystemSrc`
   upgrades = {                        # the default updater of each pinned dependency,
     some-pin = { updater = "tag"; args.pattern = "^v[0-9.]+$"; };
   };                                  # by name (see Dependencies and the root)
@@ -301,10 +301,11 @@ against both.
     `imports = [ "project/base" ];` for an entry from a consumed
     project. A name nothing registers is an error that lists what is
     registered.
-  - An entry under a key the registry holds is read from the
-    registry. An entry under no registered key is composed as given;
-    without a key it gets one derived from its importer.
-- **Replacement.** Because imports are read from the registry,
+  - An entry under a key the registry holds resolves to the entry the
+    registry holds under that key. An entry under no registered key is
+    composed as given; without a key it gets one derived from its
+    importer.
+- **Replacement.** Because imports resolve to registered entries,
   registering under a name replaces that entry for everything that
   imports it.
 - **Selection.** Each entry is applied after the entries it imports,
@@ -334,18 +335,18 @@ handed:
 | `eval-data-dirs/<kind>/<name>/` | `evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs;` |
 | `source-dirs/<kind>/<name>/` | `sourceDirs = lib: lib.caisson-core.mkSourceDirs ./source-dirs;` |
 
-- A reader belongs to the lib it is read from, so a composition that
-  registers another `caisson-core/readers` entry reads its directories
-  with that entry.
+- A reader is a function of the lib that the registry function is
+  handed, so a composition that registers another
+  `caisson-core/readers` entry reads its directories with that entry.
 - An entry is a directory holding a `default.nix`, or a symlink to
   such a directory. An entry of `eval-data-dirs` or `source-dirs` is
-  any directory, or a symlink to one, whatever it holds. A symlink is
-  read as what it points to. Anything else in a directory being read
+  any directory, or a symlink to one, whatever it holds. A symlink
+  counts as what it points to. Anything else in a directory being read
   is listed under its name, a symlink to a file and a symlink that
-  points to nothing included, and reading its value throws an error
+  points to nothing included, and forcing its value throws an error
   that names it and says what the directory may hold. Listing the
-  directory does not throw, so an evaluation that reads no stray
-  entry succeeds, and one that reads every entry fails. A stray file
+  directory does not throw, so an evaluation that forces no stray
+  entry succeeds, and one that forces every entry fails. A stray file
   cannot silently vanish from a registry.
 - `mkLibOverlays` applies `mkLibOverlay` to each entry,
   `mkPkgOverlays` applies `mkPkgOverlay`, `mkEvalDataDirs` applies
@@ -360,11 +361,11 @@ handed:
   return an attribute set of entries by name, each an attribute set
   with `overlay`, which is what the entry constructors return. A
   return value of another shape is refused when the registry is first
-  read, and the refusal names the argument. Every composition reads
+  forced, and the refusal names the argument. Every composition uses
   the lib overlay registry, so a `libOverlays` return value of another
   shape fails any use of the library. A registry key of `modules` or
   `configs`, or an entry of `libOverlays` or `pkgOverlays`, is refused
-  when it is read if it has another shape. The refusal names the key
+  when it is forced if it has another shape. The refusal names the key
   or the entry, and the argument.
 
 `defaultDirs path` gives the registrations in the table, for the
@@ -393,8 +394,7 @@ core.mkLib {
   `conventions` written for an older `mkLib` keeps working. A field
   that names no registry argument is ignored.
 - `conventions` with no `root`, or with a root whose `path` is null,
-  is refused, since the path is what it reads the registrations
-  under. `conventions` that is not a function, or that returns
+  is refused, since `conventions` takes that path as its argument. `conventions` that is not a function, or that returns
   something other than an attribute set, is refused with what it is
   or returned.
 - A field of `conventions` that the registry argument refuses is
@@ -403,8 +403,9 @@ core.mkLib {
 
 Each function `defaultDirs` returns takes its reader from the library
 `mkLib` hands it. A call that registers more than a directory holds
-gives that argument, and can read the root's path from the manifest
-of the library the argument receives:
+gives that argument, and can refer to the root's path as
+`lib.caisson-core.libManifest.root.path` in the library the argument
+receives:
 
 ```nix
 core.mkLib {
@@ -458,7 +459,7 @@ no list of kinds.
   a listed project contributes alike. Each kind is an attribute set
   of entries by name, and each entry is a path or a string with
   store-path context, which is what the entry constructors return. A
-  kind or an entry of another shape is refused where it is read, and
+  kind or an entry of another shape is refused when it is forced, and
   the refusal names it, the registry, and, for a contributed one,
   the project.
 - Nothing in either registry is for secrets: the entries of both are
@@ -478,13 +479,13 @@ entry that some project registers. Such an
 entry loads the library from a source and merges it in, so the names
 it adds come from the source.
 
-- It reads the source from `prev.caisson-core.ecosystemSrc "<name>"`
-  (see below), and so loads the library of the composition it is
+- It takes the source that `prev.caisson-core.ecosystemSrc "<name>"`
+  returns (see below), and so loads the library of the composition it is
   composed into, whichever tree registered it.
 - An overlay that calls functions from that library imports the
   entry by key, so composing the overlay composes the entry.
-- An entry imported under a key the composing tree registers is read
-  from that tree's registry. Registering under the key replaces
+- An entry imported under a key the composing tree registers resolves
+  to the entry in that tree's registry. Registering under the key replaces
   the entry wherever it is composed.
 - A composition that supplies no source fails only where the entry is
   composed.
@@ -537,8 +538,8 @@ registry, so a name given in place of an entry is refused.
 ecosystem, by exact name: the source its `defaultEcosystemSrc`
 selects for that name, else the source it pins under that name, else
 null. It is fixed by the arguments to `mkLib`, so an overlay composed
-after caisson-core's entries may read it from `prev` to decide what
-it adds. An entry that a project contributes then gets the source
+after caisson-core's entries may call it through `prev` to decide
+what it adds. An entry that a project contributes then gets the source
 from whichever composition it is composed into.
 
 ### The closure
@@ -553,8 +554,8 @@ first argument list:
 
 `closure-lib` is the composed library from the composition that
 registered the file, bound lazily. So the functions in an overlay,
-and a module, read that composition's registry from
-`caisson-core.libManifest.modules.<class>` wherever they are later
+and a module, refer to that composition's registry as
+`closure-lib.caisson-core.libManifest.modules.<class>` wherever they are later
 composed or evaluated. That composition's dependencies are in the
 same manifest, under
 `closure-lib.caisson-core.libManifest.dependencies`.
@@ -588,8 +589,9 @@ projects = dependencies: { inherit (dependencies) some-pin; };
 A value that is not a function is refused with a message that shows
 this form.
 
-A project is read through `manifestOf`: where it carries a manifest,
-what that manifest exports (`outputs.exports`) is its contribution.
+`mkLib` passes each project to `manifestOf`: where the project
+carries a manifest, what that manifest exports (`outputs.exports`) is
+its contribution.
 A project with no manifest is an attribute set with `libOverlays`,
 class-keyed `modules`, `pkgOverlays`, and kind-keyed `evalDataDirs`
 and `sourceDirs` dictionaries itself. Its entries join the registered
@@ -638,11 +640,11 @@ can keep the entries the composition registered:
 - For lib overlays and package overlays the manifest also holds it by
   name, under `libOverlayProjects.<name>` and
   `pkgOverlayProjects.<name>`, beside each registry. A filter on these
-  reads no entry, so an entry that throws when it is read fails only
-  what reads it: its selection, its export, or a check that reads
-  every entry.
+  forces no entry, so an entry that throws when it is forced fails
+  only what forces it: its selection, its export, or a check that
+  forces every entry.
 
-The error from an overlay entry that throws when it is read names the
+The error from an overlay entry that throws when it is forced names the
 entry and the project that exports or registers it, in its context.
 
 ### Package overlays
@@ -658,7 +660,7 @@ Every registered entry carries:
 | Field | Value |
 | --- | --- |
 | `key` | its registry name |
-| `origin` | the file it was read from, null for an entry built from a function |
+| `origin` | the file it was built from, null for an entry built from a function |
 | `project` | null for a local registration, the project name for a contributed entry |
 
 A selection of the local entries alone is a filter on `project`.
@@ -706,7 +708,8 @@ The lib `mkLib` returns is the full lib for a root declaration, so
 
 **`name`** is the name the composition holds for itself, and the
 namespace its overlays contribute to the composed library. It is not
-passed anywhere: readers pull it back out of the composed library. A
+passed anywhere: code that uses it takes it from the composed
+library. A
 layer above gives that name to a configuration no parent declares,
 since a name is otherwise the attribute a parent declares a child
 under.
@@ -718,7 +721,7 @@ and the namespace of each listed project, under its name in
 `projects`, map each of their attributes to its names when it is an
 attribute set, and to null when it is not one or throws. A project
 whose namespace the lib does not hold as an attribute set is left
-out. Each stage's manifest reads that stage's lib.
+out. Each stage's manifest lists the names in that stage's lib.
 
 **`entries`** lists each entry as `{ key, opaque }`, with the entries
 caisson-core forces first. An entry is opaque when its key names no
@@ -760,7 +763,7 @@ A layer event also carries, lazily, the sides of its overlay call
 `result`, the attribute set its overlay returned, and `prev`, the
 accumulation it received.
 
-`definers manifest [ "my-project" "helper" ]` reads them. It returns
+`definers manifest [ "my-project" "helper" ]` uses them. It returns
 the layers that define that path in order, the winner last, each with
 its value after the layer and its binding position when that lies in
 the file the layer comes from. A layer returning `prev.x // { ... }`
@@ -777,8 +780,8 @@ Every stage `mkLib` builds carries
 `caisson-core.withManifests { pkgsManifest = manifest; }`, which
 rebuilds that stage from its declaration with the given phase
 manifests filled in: the same entries and `libManifest`, composed as
-a new fixpoint, so everything that reads a phase manifest through the
-fixpoint sees it.
+a new fixpoint, so everything that refers to a phase manifest through
+the fixpoint gets the filled-in manifest.
 
 - It is how a package set integration hands out `pkgs.lib`: the lib the
   package config was declared under (the registered lib, for a
@@ -797,10 +800,10 @@ fixpoint sees it.
 ### Configurations
 
 A configuration is a module evaluation that sits in a tree: a NixOS
-machine, a home, a flake. It learns its name and its parent from
-where it is declared, so a configuration is called as a function
-`{ name, parent }: <manifest>`. It is an attribute set that holds
-its integration as `type`, which is read without calling it, and
+machine, a home, a flake. It is called as a function
+`{ name, parent }: <manifest>`, and `finalizeChild` or `finalizeTop`
+calls it with its name and its parent. It is an attribute set that holds
+its integration as `type`, which is available without calling it, and
 that is called through `__functor`.
 
 `caisson-core.mkConfiguration { type; evaluate; class ? null; record ? { }; recordFromEvaluation ? [ ]; perSystem ? false; system ? null; structural ? false; }`
@@ -826,11 +829,11 @@ returns one:
 | `children` | the finalized child configurations by integration and then name, `{ }` where it is left out |
 | `forChildren`, `forNearestChildren`, `forDirectChildren` | what the evaluation gives the configurations beneath it (sections below) |
 | `argsNeeded`, `discoverArgs` | the args the evaluation takes and the program that finds them (see [Deferred configurations](#deferred-configurations)) |
-| `record` | an attribute set whose fields named in `recordFromEvaluation` the manifest holds under those names. A field it leaves out is null on the manifest, and a field not named in `recordFromEvaluation` is not read |
-| `events` | the events the evaluation records, in the order they happened, each with its `operation` (`declaration` for what is handed to the evaluator), its `key` and its `origin`, `{ project, file }`. They are read from the childless evaluation. The manifest's `history` is the history of its parent, then these events, each with the manifest's name path, its type and its index within its operation, then, on the full manifest, what the configurations beneath add |
+| `record` | an attribute set whose fields named in `recordFromEvaluation` the manifest holds under those names. A field it leaves out is null on the manifest, and a field not named in `recordFromEvaluation` is ignored |
+| `events` | the events the evaluation records, in the order they happened, each with its `operation` (`declaration` for what is handed to the evaluator), its `key` and its `origin`, `{ project, file }`. They are taken from the childless evaluation. The manifest's `history` is the history of its parent, then these events, each with the manifest's name path, its type and its index within its operation, then, on the full manifest, what the configurations beneath add |
 
 Nothing is evaluated until the manifest the function returns has its
-`value`, `outputs` or `children` read.
+`value`, `outputs` or `children` forced.
 
 A configuration is called by `finalizeChild` or `finalizeTop`:
 
@@ -858,13 +861,13 @@ runs on the declaring lib rebuilt with that manifest as
   carries the other as `childlessManifest`.
 - The **childless evaluation** (`childless = true`, no `children`)
   leaves them out. It is what the children are built against, so what
-  a child reads of its parent does not depend on the children.
+  a child uses of its parent does not depend on the children.
 
 An integration finalizes each child against the childless manifest
 (`finalizeChild { inherit name; parent = manifest.childlessManifest; }`),
 so a child receives as `parent` the childless manifest of the
 configuration that declares it. The childless evaluation runs only
-when a child, or a reader of `childlessManifest`, reads its value, so
+when a child, or code that uses `childlessManifest`, forces its value, so
 a configuration with no children is evaluated once.
 
 Each of these manifests carries:
@@ -890,9 +893,9 @@ as there are systems, also for a single system. Nothing is refused.
 When no system is in force, calling the configuration evaluates
 nothing and returns no evaluations,
 `{ _type = "caisson-no-evaluations"; type = <integration>; }`, which
-`isNoEvaluations` recognizes. It holds the integration as `type`, so a
-reader of what a plain function of `{ name, parent }` returns reads
-the integration there too. `finalizeChild` gives `{ }` for it, so the
+`isNoEvaluations` recognizes. It holds the integration as `type`, so
+code that takes what a plain function of `{ name, parent }` returns
+finds the integration there too. `finalizeChild` gives `{ }` for it, so the
 configuration adds no outputs and no children to its parent.
 
 In the tree the system sits above the name:
@@ -906,8 +909,8 @@ In the tree the system sits above the name:
   `children.system`, with the evaluations declared at it by
   integration and then name. Configurations evaluated once stay under
   `children.<integration>`.
-- An evaluation sees the system above it without what is declared
-  under it.
+- An evaluation's parent is the system manifest without what is
+  declared under it.
 
 Which systems a per-system configuration is evaluated for depends on
 where it is declared:
@@ -933,21 +936,21 @@ where it is declared:
 
 Through `forChildren`, an evaluation gives settings to its
 descendants. `evaluate` may return `forChildren` beside `value`,
-`outputs`, and `children`. It is read from the childless evaluation
+`outputs`, and `children`. It is taken from the childless evaluation
 and recorded on the manifest as `forChildren`.
 
 | Field | What it gives the descendants |
 | --- | --- |
 | `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection for that class, those from the caisson top first |
-| `excludedDefaultModuleImports` | by class, a list of selections of the same shape, whose modules the integration removes from the default selection for that class. caisson-core hands them down and reads none of them |
+| `excludedDefaultModuleImports` | by class, a list of selections of the same shape, whose modules the integration removes from the default selection for that class. caisson-core hands them down and uses none of them |
 | `extraDefaultTags`, `excludedDefaultTags` | by class, a list of records `{ tags; file; }`, whose tags the integration adds to and removes from the default tags for that class. caisson-core hands them down as it hands down the selections, and the manifest holds those in force as `defaultTags` and `excludedDefaultTags` |
 | `defaultPkgs` | a package set selection for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
 | `systems` | the systems that the per-system configurations nested in it are evaluated for, until a configuration nested in it states another list. Null when it states none |
 
 How they are inherited:
 
-- The manifest for a configuration holds the registry it sees as
-  `modules`, the selections added above it as `defaultModuleImports`,
+- The manifest for a configuration holds the module registry in force
+  for it as `modules`, the selections added above it as `defaultModuleImports`,
   the exclusions given above it as `excludedDefaultModuleImports`,
   and the package set selection as `defaultPkgs`.
 - Every level on the way down extends or replaces them in turn. So
@@ -976,7 +979,7 @@ with the fields `extraDefaultModuleImports`,
 `excludedDefaultModuleImports`, `extraDefaultTags`, and
 `excludedDefaultTags`, shaped like those of `forChildren`. Each goes
 to the same configurations as an addition, and connects in its
-manifest field in the same way. It is read from the childless
+manifest field in the same way. It is taken from the childless
 evaluation and recorded on the manifest as `forNearestChildren`.
 
 An addition for class C goes to the nearest configurations of class C
@@ -1010,7 +1013,7 @@ direct children. `evaluate` may also return `forDirectChildren`, with
 the per-class fields `extraDefaultModuleImports`,
 `excludedDefaultModuleImports`, `extraDefaultTags`, and
 `excludedDefaultTags` of the same shape. Each goes to the same
-configurations as an addition. It is read from the childless
+configurations as an addition. It is taken from the childless
 evaluation and recorded on the manifest as `forDirectChildren`.
 
 - A direct child is the first configuration beneath the evaluation,
@@ -1036,9 +1039,9 @@ evaluation and recorded on the manifest as `forDirectChildren`.
 
 Each of the three containers may also hold
 `unsafeCrossChildReferences`, by class a boolean. A configuration of
-class C that a setting for C applies to reads the full evaluation of
+class C that a setting for C applies to gets the full evaluation of
 the level that set it, with its children, as `crossChildLevel` on its
-full manifest. It reads the name path to that level as
+full manifest. It gets the name path to that level as
 `crossChildLevelPath`. Its childless manifest and every other
 manifest of a configuration with a class hold null in both. A
 configuration with no class has neither field. Each container applies
@@ -1057,12 +1060,12 @@ the level, `forNearestChildren` to the nearest ones, and
   `forNearestChildren` connects at the nearest configuration of its
   class whether or not it wins there.
 - The childless evaluation exists so that a loop between a child and
-  its parent cannot be written. A configuration that reads the full
-  evaluation at a level can close such a loop, which Nix reports as
+  its parent cannot be written. A configuration that refers to the
+  full evaluation of a level can close such a loop, which Nix reports as
   infinite recursion; the `unsafe` prefix says so.
 - The configurations the setting applies to get the full evaluation
   beside the childless one: `parent`, `nearest`, `ancestors` and the
-  other ancestor readers give the childless manifest, and
+  other ancestor fields give the childless manifest, and
   `crossChildLevel` gives the full one.
 - Only the configurations of the classes the setting names get it, and
   only in their full evaluation. The lib of the full evaluation of a
@@ -1072,7 +1075,7 @@ the level, `forNearestChildren` to the nearest ones, and
   manifest of a configuration the setting applies to holds null as
   `crossChildLevel`. That manifest is the `parent` its children
   receive, the entry their `ancestors` and `nearest` hold, and the
-  `evalManifest` of the childless evaluation's lib, which readers find
+  `evalManifest` of the childless evaluation's lib, which code finds
   through its value. So a configuration of a class the setting does
   not name finds the full evaluation neither on the manifest of an
   ancestor nor in the lib that its value carries. The lib of a
@@ -1084,24 +1087,24 @@ the level, `forNearestChildren` to the nearest ones, and
   configuration. A child declared as a plain function of
   `{ name, parent }` receives a parent without the levels. A
   configuration that the function builds and calls with that parent
-  reads null as `crossChildLevel` and `crossChildLevelPath` on its
+  gets null as `crossChildLevel` and `crossChildLevelPath` on its
   full manifest as well, even when the setting names its class. The
   levels hold the full evaluations for every class the setting names.
   Handing them only to configurations keeps them out of code that is
   not a configuration.
 - The childless evaluation of a configuration the setting applies to
-  reads null as `lib.caisson-core.evalManifest.crossChildLevel`, so
-  what its children read of its value through `parent` is built
+  gets null as `lib.caisson-core.evalManifest.crossChildLevel`, so
+  what its children use of its value through `parent` is built
   without the full evaluation.
 - An integration that passes the evaluated value of a configuration
   to other configurations passes what that value holds. The value of
   a full evaluation holds the lib of that evaluation, whose
-  `evalManifest` holds its `crossChildLevel`, so a reader of that
-  value can read the full evaluation of the level.
+  `evalManifest` holds its `crossChildLevel`, so code that gets that
+  value can get the full evaluation of the level too.
 - An `evaluate` that names `crossChildFull` in its pattern receives
   the full manifest of the configuration it evaluates, in both views,
   where the configuration sets the option for some class, and null
-  elsewhere. A childless evaluation reads its children that way.
+  elsewhere. A childless evaluation gets its children that way.
 
 ### Deferred configurations
 
@@ -1133,9 +1136,9 @@ empty for a configuration that takes none. `cacheable` says whether a
 tool may keep a value it found in a cache only its user can read.
 `finalize` fills the args against `argsNeeded` in the manifest it
 returns: a given arg is passed on unevaluated, and an arg the caller
-did not give throws `caisson-deferred: needs <path>` when it is read.
+did not give throws `caisson-deferred: needs <path>` when it is forced.
 Tools read that text to learn which arg an evaluation is blocked on.
-Since the evaluation reads `argsNeeded` from its own result, the names
+Since the evaluation takes `argsNeeded` from the result it returns, the names
 at each level of `argsNeeded` must not depend on the args beneath
 that level.
 
@@ -1203,7 +1206,7 @@ It returns null when the value carries none.
 ### The project of a file: `projectOfFile`
 
 `projectOfFile manifest file` names the project whose source holds
-`file`, as the lib manifest `manifest` knows the sources. It names a
+`file`, among the sources that the lib manifest `manifest` records. It names a
 project as the module keys and the `origin` of a history event name
 it:
 
@@ -1257,7 +1260,7 @@ and root readers for flakes and git working trees).
 - `root` is `{ outPath; path; dirty; rev; … }`, or null for a
   composition that is not a caisson top. `outPath` and the
   source-info fields identify the tree. `outPath` is required, and
-  `mkLib` refuses a root whose `outPath` is null where it reads the
+  `mkLib` refuses a root whose `outPath` is null where it uses the
   out path. `path` is where the tree is,
   as a path value such as `./.` at the call site, or null where the
   root names none. A reader that fetches the tree from a git working
@@ -1266,10 +1269,11 @@ and root readers for flakes and git working trees).
 - When `pin.dir` names the directory that holds the pin files and
   that directory lies inside `root.path` or `root.outPath`, the
   manifest records the pin files relative to the root. `root.path`
-  is read first. `root.outPath` is read only for a `pin.dir` outside
+  is tried first. `root.outPath` is used only for a `pin.dir` outside
   `root.path`, since inside a flake's `outputs` `self.outPath`
-  cannot be read while the outputs are being computed.
-- `conventions` reads the registrations under `root.path` (see
+  cannot be forced while the outputs are being computed.
+- `conventions` takes `root.path` and gives the registrations under
+  it (see
   [Registering from directories](#registering-from-directories)).
 
 `upgrades` names the default updater for a dependency: the program
@@ -1301,7 +1305,7 @@ dependencies.colmena.upgrade = {
   the entry has no position. A file inside a source in the Nix store
   is written relative to that source. `project` is the project whose
   source holds the file (`projectOfFile`), null where no source the
-  manifest knows holds it.
+  manifest records holds it.
 - A dependency with a `pin` that `upgrades` does not name carries
   `{ updater = "native"; args = { }; position = null; }`: it moves by
   the pin system's updater (`nix flake update <name>`,
@@ -1321,10 +1325,10 @@ dependencies.colmena.upgrade = {
   input declared as a `follows`, which has no lock entry to move
   (naming the input it follows).
 - The refusal of an entry for a `follows` input is raised where a
-  field of the dependency's `upgrade` is read. The names of `upgrade`
+  field of the dependency's `upgrade` is forced. The names of `upgrade`
   are fixed. A flake reader reads `pin.follows`
   from the lock in `self`, which the outputs of a flake cannot read
-  while they are being computed, so `mkLib` does not read it when it
+  while they are being computed, so `mkLib` does not force it when it
   checks `upgrades`. The other refusals are raised as soon as the
   library is used.
 

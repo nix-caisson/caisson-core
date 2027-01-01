@@ -5,10 +5,10 @@
 # mkLib or `ecosystemSrc` on a configuration. `tagged` is a copy of
 # `dependencies` in which each dependency that is an attribute set carries its
 # name. Applying the selection to that copy returns the same choice,
-# and `nameOf` reads the name back from what it returned: the name of a
+# and `nameOf` takes the name from what it returned: the name of a
 # dependency the selection returned as it is, and null for a value it built
 # in another way, such as a directory inside a dependency. The copy forces
-# a dependency only where the selection reads it. A plain file of builtins,
+# a dependency only where the selection uses it. A plain file of builtins,
 # so mkLib can name the dependencies before the fixpoint it builds exists.
 let
   tag = "_caissonSourceName";

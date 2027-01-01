@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# `caisson-core.functions`: reading and stating the arguments a
+# `caisson-core.functions`: getting and setting the arguments a
 # function names, which code written on caisson-core needs and
 # `builtins` covers for plain functions alone. Each behaves as the
 # function of the same name in the library of nixpkgs does; this file
@@ -58,7 +58,7 @@ let
   /**
     A function as a functor whose arguments, as
     [`lib.caisson.functions.functionArgs`](lib-caisson.md#lib.caisson.functions.functionArgs)
-    reads them, are `args`, as nixpkgs' `lib.trivial.setFunctionArgs`
+    returns them, are `args`, as nixpkgs' `lib.trivial.setFunctionArgs`
     makes it.
 
     # Inputs
