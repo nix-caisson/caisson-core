@@ -208,6 +208,26 @@ refuses "a registry of source directories a project contributes as a string is r
   "mkLib: the project \`dep\` contributes \`sourceDirs\` as" \
   "a string without context (\"crates\")."
 
+refuses "a registry of lib overlays a project contributes as an integer is refused, with the project and the registry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.libOverlays = 3; }; }).caisson-core.libManifest.libOverlays" \
+  "mkLib: the project \`a\` contributes \`libOverlays\` as" \
+  "an integer (3)."
+
+refuses "a registry of package overlays a project contributes as an integer is refused, with the project and the registry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.pkgOverlays = 3; }; }).caisson-core.libManifest.pkgOverlays" \
+  "mkLib: the project \`a\` contributes \`pkgOverlays\` as" \
+  "an integer (3)."
+
+refuses "a lib overlay a project contributes as an integer is refused, with the project and the entry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.libOverlays.x = 3; }; }).caisson-core.libManifest.libOverlays" \
+  "mkLib: the project \`a\` contributes the lib overlay \`x\`, and it is an integer (3)," \
+  "\`lib.caisson-core.mkLibOverlay\` returns."
+
+refuses "a package overlay a project contributes as an integer is refused, with the project and the entry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.pkgOverlays.x = 3; }; }).caisson-core.libManifest.pkgOverlays" \
+  "mkLib: the project \`a\` contributes the package overlay \`x\`, and it is an integer (3)," \
+  "\`lib.caisson-core.mkPkgOverlay\` returns."
+
 notDir="is a symlink that does not point to a directory."
 classes="Each entry of the directory is the directory of a class, or a symlink to one, which holds the modules of the class, each a directory that holds a default.nix, or a symlink to such a directory."
 
@@ -384,22 +404,22 @@ refuses "a pkgSets field of conventions that returns something other than an att
   "but it returned" \
   "a list."
 
-refuses "a defaultEcosystemSrc that returns an int is refused where the selection is read" \
+refuses "a defaultEcosystemSrc that returns an int is refused in the defaultEcosystemSrc field of the library manifest" \
   "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrc" \
   "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
   "but it returned" \
   "an int."
 
-refuses "a defaultEcosystemSrc that returns an int is refused where the names of the selection are read" \
+refuses "a defaultEcosystemSrc that returns an int is refused in the defaultEcosystemSrcNames field of the library manifest" \
   "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrcNames" \
   "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
   "but it returned" \
   "an int."
 
 # A root whose `outPath` is null: the refusal names `outPath` and
-# what it found where the out path is read, such as to state a pin
-# directory outside the root's `path` relative to the root.
-refuses "a root whose outPath is null is refused where the out path is read" \
+# what it found when the pin of a dependency is evaluated, such as to
+# state a pin directory outside the root's `path` relative to the root.
+refuses "a root whose outPath is null is refused in the pin of a dependency" \
   "((import ./.).mkLib { dependencies.probe = { outPath = ./tests/fixtures/pins-plain-dir; pin = { system = \"flake\"; files.refs = \"flake.nix\"; dir = ./tests/fixtures/pins-plain-dir; }; }; root = { outPath = null; path = ./lib; }; }).caisson-core.libManifest.dependencies.probe.pin" \
   "mkLib expects the \`outPath\` of \`root\` to be the location of the tree" \
   "being built, a path or a string, but got null."
@@ -430,12 +450,12 @@ refuses "a deferred configuration that returns no manifest names the configurati
   "(lib.caisson-core.deferChild { name = \"x\"; parent = lib.caisson-core.libManifest; } (lib.caisson-core.mkDeferredConfiguration { type = \"stub\"; configuration = { name, parent, args }: 42; })).finalize { args = { }; argsSource = _: \"test\"; }" \
   "error: The configuration \`x\`, a deferred configuration, did not return a manifest."
 
-refuses "a root whose path is an integer is refused where the path is read" \
+refuses "a root whose path is an integer is refused in the modules registry" \
   "$(conventionsWith '{ root = { outPath = ./.; path = 5; }; }').modules" \
   "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
   "or null, but got an int."
 
-refuses "a root whose path is a string is refused where the path is read" \
+refuses "a root whose path is a string is refused in the modules registry" \
   "$(conventionsWith '{ root = { outPath = ./.; path = "tests"; }; }').modules" \
   "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
   "or null, but got a string."
