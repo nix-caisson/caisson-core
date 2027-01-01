@@ -4312,26 +4312,47 @@ let
           checkedDataDirsArgument "sourceDirs" "mkSourceDir" rawSourceDirs
             "lib: lib.caisson-core.mkSourceDirs ./source-dirs";
 
+        # A name as Nix code writes it in an attribute path: itself when
+        # it is an identifier, quoted otherwise.
+        nixName =
+          name: if builtins.match "[A-Za-z_][A-Za-z0-9_'-]*" name != null then name else builtins.toJSON name;
+
         # A data directory registry with each entry checked when it is
         # forced: a path, or a string with store-path context, which is
         # what the entry constructors return. A string without context
         # may name a store path that is not in the store, or a file
-        # outside it, and anything else is no directory.
+        # outside it, and anything else is no directory. `projects` holds
+        # the project of each entry, keyed like the registry, null for a
+        # local one.
         checkedDataDirs =
-          argument: constructor:
+          argument: constructor: projects:
           builtins.mapAttrs (
             kind:
             builtins.mapAttrs (
               name: entry:
+              let
+                project = projects.${kind}.${name} or null;
+                prefix = "${builtins.toString project}/";
+                entryName = builtins.substring (builtins.stringLength prefix) (builtins.stringLength name) name;
+              in
               if builtins.isPath entry || (builtins.isString entry && builtins.hasContext entry) then
                 entry
+              else if project != null then
+                builtins.throw ''
+                  mkLib: the project `${project}` contributes the entry `${entryName}` of the kind
+                  `${kind}` of `${argument}`, and it is ${describeDataDir entry}. Each entry of
+                  `${argument}` is a path, or a string with store-path context such as
+                  `lib.caisson-core.${constructor}` returns, such as
+                  `${argument}.${nixName kind}.${nixName entryName} = lib.caisson-core.${constructor} ./dir;`
+                  in the project `${project}`.
+                ''
               else
                 builtins.throw ''
-                  mkLib expects each entry of `${argument}` to be a path, or a string with
-                  store-path context such as `lib.caisson-core.mkSourceDir` returns, but
-                  `${kind}.${name}` is ${describeDataDir entry}. Make the entry
+                  mkLib expects each entry of ${registryArgument argument} to be a path, or a string
+                  with store-path context such as `lib.caisson-core.${constructor}` returns, but
+                  `${nixName kind}.${nixName name}` is ${describeDataDir entry}. Make the entry
                   with the entry constructor of `${argument}`:
-                  `${kind}.${name} = lib.caisson-core.${constructor} ./dir;`.
+                  `${nixName kind}.${nixName name} = lib.caisson-core.${constructor} ./dir;`.
                 ''
             )
           );
@@ -4401,14 +4422,14 @@ let
         # under `<kind>.<project>/<name>`, then the local registrations,
         # with the project of each entry beside them, as the module
         # registry keeps them.
-        registeredEvalDataDirs = checkedDataDirs "evalDataDirs" "mkEvalDataDir" (
+        registeredEvalDataDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "evalDataDirs") localEvalDataDirs;
+        registeredEvalDataDirs = checkedDataDirs "evalDataDirs" "mkEvalDataDir" registeredEvalDataDirProjects (
           registeredByGroup (contributedByGroup "evalDataDirs") localEvalDataDirs
         );
-        registeredEvalDataDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "evalDataDirs") localEvalDataDirs;
-        registeredSourceDirs = checkedDataDirs "sourceDirs" "mkSourceDir" (
+        registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
+        registeredSourceDirs = checkedDataDirs "sourceDirs" "mkSourceDir" registeredSourceDirProjects (
           registeredByGroup (contributedByGroup "sourceDirs") localSourceDirs
         );
-        registeredSourceDirProjects = registeredProjectsByGroup (contributedProjectsByGroup "sourceDirs") localSourceDirs;
 
         # The configurations of this tree, keyed by integration then
         # name (`configs/<integration>/<name>` on disk): the modules a top
