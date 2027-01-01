@@ -3994,7 +3994,7 @@ let
         # exported, and an error it raises then names the entry and the
         # project (`readingEntry`).
         contributedOverlays =
-          what: argument:
+          what: argument: constructor:
           builtins.foldl' (
             acc: projectName:
             let
@@ -4016,10 +4016,10 @@ let
                   readingEntry "the ${what} `${prefixed}`, which the project `${projectName}` exports" entry
                 )
               )
-            ) (prefixNames projectName ((contributionOf projectName).${argument} or { }))
+            ) (prefixNames projectName (overlayContribution what argument constructor projectName))
           ) { } (builtins.attrNames projects);
-        projectLibOverlays = contributedOverlays "lib overlay" "libOverlays";
-        projectPkgOverlays = contributedOverlays "package overlay" "pkgOverlays";
+        projectLibOverlays = contributedOverlays "lib overlay" "libOverlays" "mkLibOverlay";
+        projectPkgOverlays = contributedOverlays "package overlay" "pkgOverlays" "mkPkgOverlay";
 
         # An entry of a registry, forced with `what` naming it in the
         # context of an error that forcing it raises.
@@ -4100,6 +4100,36 @@ let
               ${describeDataDir grouped}. A project's `${argument}` is an attribute set
               of entries keyed by ${group} and then name, such as
               `${argument}.<${group}>.<name> = ${example};`.
+            '';
+
+        # The lib or package overlay entries a project contributes,
+        # `argument` of its contribution, checked to be an attribute set
+        # of entries by name. An entry is checked when it is forced.
+        overlayContribution =
+          what: argument: constructor: projectName:
+          let
+            entries = (contributionOf projectName).${argument} or { };
+          in
+          if builtins.isAttrs entries then
+            builtins.mapAttrs (
+              entryName: entry:
+              if builtins.isAttrs entry && entry ? overlay then
+                entry
+              else
+                builtins.throw ''
+                  mkLib: the project `${projectName}` contributes the ${what} `${entryName}`, and it is ${
+                    if builtins.isAttrs entry then "an attribute set without `overlay`" else describeDataDir entry
+                  },
+                  not an `{ imports ? [ ], overlay }` attribute set such as
+                  `lib.caisson-core.${constructor}` returns.
+                ''
+            ) entries
+          else
+            builtins.throw ''
+              mkLib: the project `${projectName}` contributes `${argument}` as
+              ${describeDataDir entries}. A project's `${argument}` is an attribute set
+              of ${what} entries keyed by name, such as
+              `${argument}.<name> = lib.caisson-core.${constructor} ./x;`.
             '';
 
         # What consumed projects contribute to a registry keyed by a
