@@ -1011,7 +1011,7 @@ let
     {
       name,
       parent,
-      what ? "`${name}`",
+      what ? "The configuration `${name}`",
     }:
     child:
     let
@@ -1044,7 +1044,7 @@ let
       else if isNoEvaluations result then
         { }
       else
-        builtins.throw "The configuration ${what} did not return a manifest, or manifests by system.";
+        builtins.throw "${what} did not return a manifest, or manifests by system.";
 
   /**
     Turns a declared configuration into its manifest by giving it the
@@ -1094,9 +1094,10 @@ let
 
     : The childless manifest of the parent.
 
-    `what` (String; default the quoted `name`)
+    `what` (String; default ``The configuration `<name>` ``)
 
-    : The declaration, as the refusal messages name it.
+    : The declaration, as the refusal messages name it at the start of
+      a sentence.
 
     `child`
 
@@ -1374,9 +1375,10 @@ let
 
     : The childless manifest of the parent.
 
-    `what` (String; default the quoted `name`)
+    `what` (String; default ``The configuration `<name>` ``)
 
-    : The declaration, as the refusal messages name it.
+    : The declaration, as the refusal messages name it at the start of
+      a sentence.
 
     `child`
 
@@ -1416,7 +1418,7 @@ let
     {
       name,
       parent,
-      what ? "`${name}`",
+      what ? "The configuration `${name}`",
     }:
     child:
     if !(isDeferredConfiguration child) then
@@ -1439,7 +1441,7 @@ let
           if isManifest manifest then
             manifest // { inherit argsSource; }
           else
-            builtins.throw "The deferred configuration ${what} did not return a manifest.";
+            builtins.throw "${what}, a deferred configuration, did not return a manifest.";
       };
 
   /**
@@ -3172,8 +3174,9 @@ let
       dependencies,
       # The identity of the tree being built: an attribute set with
       # `outPath`, `path`, and the source-info fields of the tree
-      # (`rev`, `dirty` and the like); null for a composition that is
-      # not a top configuration, a library composed inside a test or a check.
+      # (`rev`, `dirty` and the like); null for a library that no
+      # project tree is built from, such as one composed inside a test
+      # or a check.
       # `outPath` is required and never null; it is checked when it is
       # forced, since a flake's `self.outPath` cannot be forced while the
       # flake's outputs are computed. `path` is the location of the tree as a path value, such as
@@ -3311,8 +3314,9 @@ let
           else
             builtins.throw ''
               mkLib expects `root` to be the identity of the tree being built, an
-              attribute set with at least `outPath`, or null for a composition that
-              is not a top configuration, but got
+              attribute set with at least `outPath`, or null for a library that no
+              project tree is built from, such as one composed inside a test or a
+              check, but got
               ${if builtins.isAttrs rawRoot then "a set without outPath" else "${if builtins.isInt rawRoot then "an" else "a"} ${builtins.typeOf rawRoot}"}.
             '';
 
@@ -4809,7 +4813,7 @@ let
                 finalized = finalizeChild {
                   inherit name;
                   parent = registeredManifest;
-                  what = "`pkgSets.${name}`";
+                  what = "The package config `pkgSets.${name}`";
                 } child;
               in
               # A package config is a manifest that holds its sets by
