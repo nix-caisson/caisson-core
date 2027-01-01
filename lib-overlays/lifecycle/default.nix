@@ -4180,6 +4180,16 @@ let
         projectModules = contributedByGroup "modules";
         projectModuleProjects = contributedProjectsByGroup "modules";
 
+        # The refusal of a `defaultEcosystemSrc` whose result is not an
+        # attribute set.
+        ecosystemSelectionNotASet =
+          selected:
+          builtins.throw ''
+            mkLib expects `defaultEcosystemSrc` to return an attribute set of
+            ecosystem sources keyed by their exact names, but it returned
+            ${if builtins.isInt selected then "an" else "a"} ${builtins.typeOf selected}.
+          '';
+
         # Declared ecosystem sources: mkLib-time facts, captured in the
         # manifest for the layered resolution higher layers perform
         # (explicit argument, then these declarations, then the pinned
@@ -4195,11 +4205,7 @@ let
             if builtins.isAttrs selected then
               selected
             else
-              builtins.throw ''
-                mkLib expects `defaultEcosystemSrc` to return an attribute set of
-                ecosystem sources keyed by their exact names, but it returned
-                ${if builtins.isInt selected then "an" else "a"} ${builtins.typeOf selected}.
-              ''
+              ecosystemSelectionNotASet selected
           else
             builtins.throw ''
               mkLib expects `defaultEcosystemSrc` to be a function of `dependencies`
@@ -4220,11 +4226,14 @@ let
             names = builtins.import ../resolve/source-names.nix;
             selected = rawEcosystems (names.tagged dependencies);
           in
-          builtins.mapAttrs (_: names.nameOf) (
-            builtins.removeAttrs selected (
-              builtins.filter (name: selected.${name} == null) (builtins.attrNames selected)
-            )
-          );
+          if !builtins.isAttrs selected then
+            ecosystemSelectionNotASet selected
+          else
+            builtins.mapAttrs (_: names.nameOf) (
+              builtins.removeAttrs selected (
+                builtins.filter (name: selected.${name} == null) (builtins.attrNames selected)
+              )
+            );
 
         # `modules` and `configs` are functions of the bootstrap lib: the
         # selected entries are in it, the module registrations are not.
