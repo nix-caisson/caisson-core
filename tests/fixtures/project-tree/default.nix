@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The caisson top of a project read from its source tree: a value
+# The top configuration of a project read from its source tree: a value
 # carrying the project's manifest under `caisson.manifest`, which
 # exports the lib overlay `default` and the module `service`.
 {

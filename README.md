@@ -612,7 +612,7 @@ in the caisson framework produced `dependencies`:
 - `pins.npins` hands over each pin as the source tree npins fetched,
   `{ outPath; pin; }`, which carries no manifest. The project is what
   the `default.nix` at its root evaluates to, which for a caisson
-  project is its caisson top, the outermost configuration. The tree
+  project is its top configuration, the outermost one. The tree
   selected without the import is refused, since it would contribute
   nothing.
 
@@ -688,7 +688,7 @@ The manifest describes the composition and is recorded at
 | `type` | `"lib"` |
 | `name` | the project name as declared on `mkLib`; absent when none is declared |
 | `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside `root.path` or `root.outPath`, and `pin.dir` is kept otherwise. Each dependency with a `pin` carries `upgrade`, its default updater (see Dependencies and the root) |
-| `root` | the tree being built; null for a composition that is not a caisson top |
+| `root` | the tree being built; null for a composition that is not a top configuration |
 | `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
 | `projects` | what the `projects` function returned |
@@ -844,10 +844,9 @@ A configuration is called by `finalizeChild` or `finalizeTop`:
   `{ name, parent }` too. A per-system configuration with no system
   in force returns no evaluations (below), and `finalizeChild` gives
   `{ }` for it.
-- `finalizeTop configuration` finalizes the configuration a caisson
-  top ends with. Its name is the name the composition declares on
-  `mkLib`, absent when it declares none. Its parent is the lib
-  manifest.
+- `finalizeTop configuration` finalizes a top configuration.
+  Its name is the name the composition declares on `mkLib`, absent
+  when it declares none. Its parent is the lib manifest.
 
 ### Full and childless evaluations
 
@@ -915,7 +914,7 @@ In the tree the system sits above the name:
 Which systems a per-system configuration is evaluated for depends on
 where it is declared:
 
-- Declared by the caisson top, or by a configuration evaluated once:
+- Declared by the top configuration, or by a configuration evaluated once:
   the systems that the declaring configuration passes on, which start
   as the `systems` argument to `mkLib`.
 - Nested in another per-system configuration: the system its parent
@@ -941,7 +940,7 @@ and recorded on the manifest as `forChildren`.
 
 | Field | What it gives the descendants |
 | --- | --- |
-| `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection for that class, those from the caisson top first |
+| `extraDefaultModuleImports` | by class, a list of selections, each a function of a lib returning modules, added to the default selection for that class, those from the top configuration first |
 | `excludedDefaultModuleImports` | by class, a list of selections of the same shape, whose modules the integration removes from the default selection for that class. caisson-core hands them down and uses none of them |
 | `extraDefaultTags`, `excludedDefaultTags` | by class, a list of records `{ tags; file; }`, whose tags the integration adds to and removes from the default tags for that class. caisson-core hands them down as it hands down the selections, and the manifest holds those in force as `defaultTags` and `excludedDefaultTags` |
 | `defaultPkgs` | a package set selection for the descendants, in place of the selection the evaluation runs on. Null when it makes none |
@@ -991,7 +990,7 @@ beneath the evaluation:
   `defaultModuleImports.C` after the selections that configuration
   inherits, with its `level`, its `file` and `nearest = true`. The
   additions that reach the same configuration are in tree order, those
-  from the caisson top first.
+  from the top configuration first.
 - The configurations beneath that configuration do not inherit it. A
   configuration of class C passes on its additions for C, which
   connect at the next configurations of class C nested in that
@@ -1162,8 +1161,8 @@ other child.
 `caisson-core.elide paths` gives, for each of a set of things in a
 tree, the segments needed to tell it apart from the others.
 
-- A path is the list of `{ type, name }` segments from the caisson
-  top down to the thing, ending in its name. A system is
+- A path is the list of `{ type, name }` segments from the top
+  configuration down to the thing, ending in its name. A system is
   a segment of type `system`.
 - The result has, for each path in order, the segments kept, as
   strings.
@@ -1229,10 +1228,10 @@ manifest, it lists the sources once, so a caller binds
 ### Name paths: `namePathOf`
 
 `namePathOf` gives the name path to a manifest. That path is the
-`{ type; name; }` of every manifest beneath the caisson top down to
-it, which is its address under `children` in the manifest for the
-caisson top. That manifest is the first in the chain that is a
-configuration, neither a lib nor a system. The caisson top and what
+`{ type; name; }` of every manifest beneath the top configuration down
+to it, which is its address under `children` in the manifest for the
+top configuration. The top configuration is the first manifest in the
+chain that is a configuration, neither a lib nor a system. It and what
 is above it have the empty path. The `history` events name their
 manifest by this path.
 
@@ -1258,7 +1257,7 @@ and root readers for flakes and git working trees).
   pinned. A dependency can also be a path, or a string that names a
   store path, which carries no `pin`, so no pin system moves it.
 - `root` is `{ outPath; path; dirty; rev; … }`, or null for a
-  composition that is not a caisson top. `outPath` and the
+  composition that is not a top configuration. `outPath` and the
   source-info fields identify the tree. `outPath` is required, and
   `mkLib` refuses a root whose `outPath` is null where it uses the
   out path. `path` is where the tree is,

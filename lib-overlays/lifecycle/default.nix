@@ -721,8 +721,8 @@ let
   importApply = module: staticArgs: moduleMap (m: m staticArgs) module;
 
   /**
-    Finds the manifest in the value that a file returns, such as a
-    caisson top's `default.nix`.
+    Finds the manifest in the value that a file returns, such as the
+    `default.nix` of a top configuration.
 
     A tool that evaluates a top configuration without a flake therefore needs
     only its `default.nix`. The value may be:
@@ -754,7 +754,7 @@ let
     # Examples
 
     ```nix
-    # the manifest of a flakeless caisson top
+    # the manifest of a top configuration without a flake
     manifestOf (import ./.)
     # lib.caisson.libManifest, for a lib that mkLib returns
     manifestOf lib
@@ -1598,15 +1598,15 @@ let
 
   /**
     The name path of a manifest: the `{ type, name }` of each manifest
-    below the caisson top, down to the manifest itself. The name path is
-    the attribute path to the configuration under `children`, starting
-    from the caisson top's manifest, and a history event's `manifest`
-    field contains it ([`manifest`](lib.md#manifest)).
+    below the top configuration, down to the manifest itself. The name
+    path is the attribute path to the configuration under `children`,
+    starting from the manifest of the top configuration, and a history
+    event's `manifest` field contains it ([`manifest`](lib.md#manifest)).
 
-    The caisson top is the first manifest of the chain that is a
-    configuration, neither a lib nor a system. A caisson top evaluated
-    per system is below its system. The caisson top, and each manifest
-    above it, have the empty path.
+    The top configuration is the first manifest of the chain that is a
+    configuration, neither a lib nor a system. A top configuration
+    evaluated per system is below its system. The top configuration, and
+    each manifest above it, have the empty path.
 
     # Inputs
 
@@ -1624,7 +1624,7 @@ let
 
     ```nix
     # the manifest of `caisson.children.nixos.laptop`, declared in the
-    # caisson top and evaluated for x86_64-linux
+    # top configuration and evaluated for x86_64-linux
     namePathOf manifest
     => [
       {
@@ -2060,7 +2060,7 @@ let
   # and is no level either, so the configurations declared in it
   # receive what its parent gives the direct children, then what it
   # gives them itself. The levels end with the first configuration
-  # above that is not structural, or with the caisson top.
+  # above that is not structural, or with the top configuration.
   directLevelsOf =
     parent:
     let
@@ -2544,8 +2544,8 @@ let
               );
               # The checked `forChildren.systems`. A refused list fails
               # the children of the full manifest, which the output
-              # names of a top configuration depend on, so it fails every output
-              # whatever is nested in the configuration.
+              # names of a top configuration depend on, so it fails
+              # every output whatever is nested in the configuration.
               childSystems = checkedChildSystems manifest ((evaluated.forChildren or { }).systems or null);
               children =
                 if childless then
@@ -2701,7 +2701,7 @@ let
     tells it apart from the others. caisson uses `elide` to name the
     outputs it publishes and the checks it gathers.
 
-    A path is the list of segments from a caisson top down to a thing,
+    A path is the list of segments from a top configuration down to a thing,
     ending in its name. A system is a segment of type `system`. For
     each path, in order, `elide` returns the segments needed to tell the
     thing apart from the others, as strings in path order.
@@ -2709,7 +2709,7 @@ let
     It keeps the last segment of every path, and beyond it only the
     segments where paths that end in the same name fork. Among those
     paths it drops the prefix they share and keeps the segment where
-    they first differ. That is the segment nearest the caisson top that
+    they first differ. That is the segment nearest the top configuration that
     separates them. It does the same within each branch.
 
     ```nix
@@ -3173,7 +3173,7 @@ let
       # The identity of the tree being built: an attribute set with
       # `outPath`, `path`, and the source-info fields of the tree
       # (`rev`, `dirty` and the like); null for a composition that is
-      # not a caisson top, a library composed inside a test or a check.
+      # not a top configuration, a library composed inside a test or a check.
       # `outPath` is required and never null; it is checked when it is
       # forced, since a flake's `self.outPath` cannot be forced while the
       # flake's outputs are computed. `path` is the location of the tree as a path value, such as
@@ -3312,7 +3312,7 @@ let
             builtins.throw ''
               mkLib expects `root` to be the identity of the tree being built, an
               attribute set with at least `outPath`, or null for a composition that
-              is not a top, but got
+              is not a top configuration, but got
               ${if builtins.isAttrs rawRoot then "a set without outPath" else "${if builtins.isInt rawRoot then "an" else "a"} ${builtins.typeOf rawRoot}"}.
             '';
 
@@ -3761,7 +3761,7 @@ let
         # it: a dependency a flake pin reader returns is the flake
         # itself, outputs included, and the function imports a source
         # tree a pin tool fetched (`import dependencies.my-dep`), whose
-        # default.nix returns the project's caisson top. What a
+        # default.nix returns the project's top configuration. What a
         # project contributes is its `libOverlays`, its `pkgOverlays`,
         # its class-keyed `modules` dictionaries, and its kind-keyed
         # `evalDataDirs` and `sourceDirs` dictionaries, which
@@ -4408,7 +4408,7 @@ let
 
         # The configurations of this tree, keyed by integration then
         # name (`configs/<integration>/<name>` on disk): the modules a top
-        # evaluates and the child configurations a configuration evaluates,
+        # configuration evaluates and the child configurations a configuration evaluates,
         # referenced by name rather than by path. Local registrations
         # only; consumed projects contribute none.
         configs =
@@ -5429,7 +5429,7 @@ in
         the selections its parent has, extended by what the parent gives
         in `forChildren`. Its manifest records the selections added by the
         configurations above it as `defaultModuleImports`, those from
-        the caisson top first. Each selection is an attribute set
+        the top configuration first. Each selection is an attribute set
         `{ select; file; level; }`:
 
         - `select` is the selection;
@@ -5613,11 +5613,11 @@ in
       */
       mkConfiguration = mkConfigurationFor final;
       /**
-        Turns the configuration of a caisson top into its manifest, as
+        Turns a top configuration into its manifest, as
         [`finalizeChild`](lib-caisson.md#lib.caisson.finalizeChild) does
         for a nested configuration.
 
-        A caisson top has no parent that declares it under an attribute.
+        A top configuration has no parent that declares it under an attribute.
         So its name is the name the composition declares in the `mkLib`
         call, absent when it declares none, and its parent is the lib's
         manifest. A library that has no manifest, because no `mkLib`
