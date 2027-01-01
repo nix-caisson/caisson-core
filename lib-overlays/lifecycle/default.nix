@@ -412,8 +412,8 @@ let
       '';
 
   # What an overlay entry function returned in place of an
-  # `{ imports ? [ ], overlay }` attrset, as the last sentence of the
-  # refusals of mkLibOverlay and mkPkgOverlay.
+  # `{ imports ? [ ], overlay }` attrset, as the last sentence of
+  # mkLibOverlay's and mkPkgOverlay's refusals.
   overlayEntryFound =
     applied:
     let
