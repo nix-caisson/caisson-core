@@ -6615,7 +6615,13 @@ let
           args
           // {
             name = "probe-top";
-            root = rootAt source;
+            # The source is a store path, which a root holds as its
+            # `outPath`; a root's `path` is a path value or null.
+            root = {
+              outPath = source;
+              path = null;
+              dirty = false;
+            };
           }
         );
         computed = core.mkLib {

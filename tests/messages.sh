@@ -372,6 +372,43 @@ refuses "a root whose outPath is null is refused where the out path is read" \
   "mkLib expects the \`outPath\` of \`root\` to be the location of the tree" \
   "being built, a path or a string, but got null."
 
+refuses "a root whose path is an integer is refused where the path is read" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = 5; }; }').modules" \
+  "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
+  "or null, but got an int."
+
+refuses "a root whose path is a string is refused where the path is read" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = "tests"; }; }').modules" \
+  "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
+  "or null, but got a string."
+
+# An overlay entry function that returns something other than an
+# `{ imports ? [ ], overlay }` attrset: the lib and package overlay
+# constructors refuse it alike, and say what it returned.
+overlayEntry() {
+  printf '((import ./.).mkLib { dependencies = { }; %s = lib: lib.caisson-core.mk%s ./tests/fixtures/%s; }).caisson-core.libManifest.%s.bad' "$1" "${1^}" "$2" "$1"
+}
+
+refuses "a lib overlay whose overlay is not a function is refused where it is built" \
+  "$(overlayEntry libOverlays overlay-entry-overlay-int)" \
+  "In lib overlay imported from" \
+  "Got an attribute set whose \`overlay\` is an int, not a \`final: prev:\` function."
+
+refuses "a package overlay whose overlay is not a function says what it is" \
+  "$(overlayEntry pkgOverlays overlay-entry-overlay-int)" \
+  "In package overlay imported from" \
+  "Got an attribute set whose \`overlay\` is an int, not a \`final: prev:\` function."
+
+refuses "a lib overlay with no overlay says the attribute set has none" \
+  "$(overlayEntry libOverlays overlay-entry-no-overlay)" \
+  "In lib overlay imported from" \
+  "Got an attribute set with no \`overlay\`."
+
+refuses "a package overlay with no overlay says the attribute set has none" \
+  "$(overlayEntry pkgOverlays overlay-entry-no-overlay)" \
+  "In package overlay imported from" \
+  "Got an attribute set with no \`overlay\`."
+
 refuses "a lib overlay selection that holds an element that is not an entry names it" \
   "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
   "mkLib expects \`libOverlayImports\` to return a list of registered" \
