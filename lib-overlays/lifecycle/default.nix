@@ -1530,6 +1530,8 @@ let
   # Where `needed` declares args beneath a name, the value given there
   # must be an attribute set, or the args there fail with an error that
   # names the path.
+  # A leaf of `needed` that is not an arg fails with an error that names
+  # its path, where the arg there is forced.
   fillArgs =
     let
       walk =
@@ -1548,7 +1550,11 @@ let
             else if builtins.isAttrs value then
               walk (path ++ [ name ]) value (given.${name} or { })
             else
-              value
+              builtins.throw "caisson-deferred: `argsNeeded` holds ${
+                if builtins.isInt value then "an" else "a"
+              } ${builtins.typeOf value} at ${
+                builtins.concatStringsSep "." (path ++ [ name ])
+              }, where a leaf is an arg that `mkArg` makes."
           ) needed;
     in
     walk [ ];

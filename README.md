@@ -1137,6 +1137,9 @@ tool may keep a value it found in a cache only its user can read.
 returns: a given arg is passed on unevaluated, and an arg the caller
 did not give throws `caisson-deferred: needs <path>` when it is forced.
 Tools read that text to learn which arg an evaluation is blocked on.
+A leaf of `argsNeeded` that `mkArg` did not make fails, where the arg
+there is forced, with an error that names its path and does not start
+with `caisson-deferred: needs`.
 Since the evaluation takes `argsNeeded` from the result it returns, the names
 at each level of `argsNeeded` must not depend on the args beneath
 that level.

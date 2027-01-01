@@ -4311,6 +4311,51 @@ let
       && throws (finalize "all").outputs.marker
       && given.discoverArgs { system = "x86_64-linux"; } == "member under lib for x86_64-linux";
 
+    # A leaf of `argsNeeded` that `mkArg` did not make, such as a
+    # description given as a string, fails where the arg there is
+    # forced, even when the arg is given. The args beside it are
+    # passed on.
+    lifecycleArgsRefuseALeafThatIsNotAnArg =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        entry =
+          composed.caisson-core.deferChild
+            {
+              name = "member";
+              parent = composed.caisson-core.libManifest;
+            }
+            (
+              composed.caisson-core.mkDeferredConfiguration {
+                type = "stub";
+                configuration =
+                  {
+                    name,
+                    parent,
+                    args,
+                  }:
+                  stubIntegration "stub" composed (_lib: {
+                    token = args.token;
+                    other = args.other;
+                    argsNeeded = {
+                      token = "the API token";
+                      other = composed.caisson-core.mkArg { };
+                    };
+                  }) { inherit name parent; };
+              }
+            );
+        given = entry.finalize {
+          args = {
+            token = "given";
+            other = "kept";
+          };
+          argsSource = _: "given";
+        };
+      in
+      throws given.value.config.token && given.value.config.other == "kept";
+
     # What a level gives its direct children (`forDirectChildren`)
     # reaches its direct children of the class, a child
     # evaluated per system included, after the inherited defaults and
