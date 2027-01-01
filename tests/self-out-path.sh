@@ -7,7 +7,7 @@
 #
 #   tests/self-out-path.sh [<root>]
 #
-# Reading `self` needs the flake's output names. A caisson top computes
+# Reading `self` needs the flake's output names. A top configuration computes
 # those names from the registries, so a registry that reads `self` can
 # recurse. A composition reads its tree as the manifest's `root.path`,
 # the path that the call site gives `mkLib`.

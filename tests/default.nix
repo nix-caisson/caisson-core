@@ -47,7 +47,7 @@ let
   #
   # `projectFlake` is a flake input: its outputs, with the manifest in
   # `lib`. `projectTree` is a source tree a pin tool fetched, whose
-  # default.nix returns a caisson top carrying the same manifest under
+  # default.nix returns a top configuration carrying the same manifest under
   # `caisson.manifest`.
   projectTree = {
     outPath = ./fixtures/project-tree;
@@ -3034,7 +3034,7 @@ let
     # returns under `children` against the childless manifest, as the
     # children option of an integration does.
     #
-    # The top takes the name the composition declares, and its parent
+    # The top configuration takes the name the composition declares, and its parent
     # is the manifest of the lib. Each view runs on a lib whose
     # `evalManifest` is that view's manifest, and whose `libManifest`
     # and registries are those the composition built.
@@ -3293,7 +3293,7 @@ let
     # its name path, its type and its index within its operation. The
     # history of the full manifest is the history of the childless
     # manifest, then what each configuration beneath adds after the
-    # history it began with. A top has the empty name path, and the
+    # history it began with. A top configuration has the empty name path, and the
     # system above a configuration evaluated per system is a segment of
     # the path.
     lifecycleEveryConfigurationHasAHistory =
@@ -5037,7 +5037,7 @@ let
           ]
         ]
       # Where several segments would tell paths apart, the fork is the
-      # segment nearest the top: the widest scope that separates them.
+      # segment nearest the top configuration: the widest scope that separates them.
       # The segments beneath it differ too and are left out.
       &&
         core.elide [
@@ -5958,9 +5958,9 @@ let
         } == null;
 
     # `namePathOf` gives the `{ type, name }` of each manifest beneath
-    # the top down to the one asked about. A lib, a system and the top
-    # contribute no segment.
-    lifecycleNamePathOfIsTheAddressBeneathTheTop =
+    # the top configuration down to the one asked about. A lib, a
+    # system and the top configuration contribute no segment.
+    lifecycleNamePathOfIsTheAddressBeneathTheTopConfiguration =
       let
         lib = {
           type = "lib";
@@ -6392,7 +6392,7 @@ let
 
     # A pin tool hands over a source tree, `{ outPath; pin; }`, which
     # carries no manifest. Importing it gives the value of the
-    # default.nix at its root, the project's caisson top, which carries
+    # default.nix at its root, the project's top configuration, which carries
     # the manifest.
     lifecycleProjectsImportASourceTreeDependency =
       let
@@ -6550,8 +6550,9 @@ let
           };
         };
         # A pin directory inside the root's `path` is stated relative
-        # to the root without reading its `outPath`, as at a flake
-        # caisson top whose `outPath` is `self.outPath`.
+        # to the root without reading its `outPath`, as for a top
+        # configuration in a flake, whose root's `outPath` is
+        # `self.outPath`.
         atPathOnly = core.mkLib {
           inherit (read) dependencies;
           root = {
