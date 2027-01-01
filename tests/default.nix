@@ -2454,6 +2454,7 @@ let
         "libOverlays"
         "moduleProjects"
         "modules"
+        "namespaces"
         "nearest"
         "parent"
         "pkgOverlayProjects"
@@ -2589,6 +2590,71 @@ let
         };
       in
       !(composed.caisson-core.libManifest ? name);
+
+    # Each lib manifest records `namespaces`: the names in
+    # `lib.caisson-core`, and, for the namespace of the composition and
+    # of each listed project, the names in each of its attributes that
+    # is an attribute set, null for the others. A project named in
+    # neither, or whose namespace the lib does not hold, is left out.
+    lifecycleLibManifestRecordsNamespaces =
+      let
+        producer = core.mkLib {
+          dependencies = { };
+          name = "producer";
+          libOverlays = lib: {
+            default = lib.caisson-core.mkLibOverlay (
+              { ... }:
+              {
+                overlay = _final: _prev: {
+                  producer.tools = {
+                    b = 2;
+                    a = 1;
+                  };
+                };
+              }
+            );
+          };
+        };
+        composed = core.mkLib {
+          dependencies = { };
+          name = "my-project";
+          projects = _dependencies: {
+            producer.libOverlays = producer.caisson-core.libManifest.libOverlays;
+            absent.libOverlays = { };
+          };
+          libOverlays = lib: {
+            default = lib.caisson-core.mkLibOverlay (
+              { ... }:
+              {
+                overlay = _final: _prev: {
+                  my-project = {
+                    greet = x: x;
+                    broken = builtins.throw "not forced";
+                  };
+                };
+              }
+            );
+          };
+        };
+        namespaces = composed.caisson-core.libManifest.namespaces;
+      in
+      builtins.attrNames namespaces == [
+        "caisson-core"
+        "my-project"
+        "producer"
+      ]
+      && namespaces.my-project == {
+        greet = null;
+        broken = null;
+      }
+      && namespaces.producer == {
+        tools = [
+          "a"
+          "b"
+        ];
+      }
+      && builtins.elem "mkLib" namespaces.caisson-core
+      && builtins.elem "libManifest" namespaces.caisson-core;
 
     # `entries` lists the selection's keys in composition order:
     # caisson-core's forced entries first, then the selected entries

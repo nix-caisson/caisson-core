@@ -698,6 +698,7 @@ The manifest describes the composition and is recorded at
 | `entries` | the selection in composition order |
 | `libOverlayImports` | how the composition selected its lib overlays (see Selecting lib overlays); absent from the core lib's manifest |
 | `history` | the events recorded on the way to the lib |
+| `namespaces` | the names in the lib's namespaces (see below) |
 
 The lib `mkLib` returns is the full lib for a root declaration, so
 `childless` is false, `parent` is null, and `ancestors`, `inputs`,
@@ -709,6 +710,15 @@ passed anywhere: readers pull it back out of the composed library. A
 layer above gives that name to a configuration no parent declares,
 since a name is otherwise the attribute a parent declares a child
 under.
+
+**`namespaces`** holds the names in the namespaces of the lib the
+manifest belongs to. `caisson-core` lists the names in
+`caisson-core`. The namespace of the composition, under its `name`,
+and the namespace of each listed project, under its name in
+`projects`, map each of their attributes to its names when it is an
+attribute set, and to null when it is not. A project whose namespace
+the lib does not hold is left out. The manifest of each stage reads
+the lib of that stage.
 
 **`entries`** lists each entry as `{ key, opaque }`, with the entries
 caisson-core forces first. An entry is opaque when its key names no
