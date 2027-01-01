@@ -4709,8 +4709,8 @@ let
         }
         // (if name == null then { } else { inherit name; });
 
-        # The `namespaces` of the manifest of a stage, read from the lib
-        # of that stage. `caisson-core` lists the names in
+        # The `namespaces` of a stage's manifest, read from that stage's
+        # lib. `caisson-core` lists the names in
         # `caisson-core`. The namespace of the composition, under
         # `name`, and the namespace of each listed project, under the
         # name `projects` gives it, map each of their attributes to its
