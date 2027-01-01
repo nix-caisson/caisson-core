@@ -411,6 +411,21 @@ let
         }
       '';
 
+  # What an overlay entry function returned in place of an
+  # `{ imports ? [ ], overlay }` attrset, as the last sentence of
+  # mkLibOverlay's and mkPkgOverlay's refusals.
+  overlayEntryFound =
+    applied:
+    let
+      typed = value: "${if builtins.isInt value then "an" else "a"} ${builtins.typeOf value}";
+    in
+    if !builtins.isAttrs applied then
+      "Got ${typed applied} instead."
+    else if !(applied ? overlay) then
+      "Got an attribute set with no `overlay`."
+    else
+      "Got an attribute set whose `overlay` is ${typed applied.overlay}, not a `final: prev:` function.";
+
   # Build a composition-bound mkLibOverlay: everything passed to it
   # takes the closure attrset,
   # `{ closure-lib, mkLibOverlay, mkModule, ... }:`, as its
@@ -457,7 +472,11 @@ let
                   directly instead of wrapping them in mkLibOverlay.
                 '';
           in
-          if (builtins.isAttrs applied) && (builtins.hasAttr "overlay" applied) then
+          if
+            (builtins.isAttrs applied)
+            && (builtins.hasAttr "overlay" applied)
+            && builtins.isFunction applied.overlay
+          then
             {
               imports = applied.imports or [ ];
               overlay = applied.overlay;
@@ -470,8 +489,8 @@ let
             builtins.throw ''
               ${provenance}After the closure arg list, a lib overlay is an
               `{ imports ? [ ], overlay }` attrset: put the `final: prev:` function
-              under `overlay`, and any overlays it depends on under `imports`. Got
-              ${if builtins.isInt applied then "an" else "a"} ${builtins.typeOf applied} instead.
+              under `overlay`, and any overlays it depends on under `imports`.
+              ${overlayEntryFound applied}
             ''
         );
     in
@@ -541,7 +560,7 @@ let
             ${provenance}After the closure arg list, a package overlay is an
             `{ imports ? [ ], overlay }` attrset: put the package set overlay
             (`final: prev:`) under `overlay`, and the package overlays it depends
-            on under `imports`. Got ${if builtins.isInt applied then "an" else "a"} ${builtins.typeOf applied} instead.
+            on under `imports`. ${overlayEntryFound applied}
           '';
     in
     mkPkgOverlay;
@@ -3254,7 +3273,8 @@ let
         # A root's `outPath` is refused when it is null. The check runs
         # where `outPath` is read, so the root of a flake, whose
         # `outPath` is `self.outPath`, is not read while the outputs
-        # are computed.
+        # are computed. A root's `path` is refused, where it is read,
+        # when it is neither a path value nor null.
         root =
           if rawRoot == null then
             null
@@ -3272,6 +3292,23 @@ let
                 else
                   rawRoot.outPath;
             }
+            // (
+              if rawRoot ? path then
+                {
+                  path =
+                    if rawRoot.path == null || builtins.isPath rawRoot.path then
+                      rawRoot.path
+                    else
+                      builtins.throw ''
+                        mkLib expects the `path` of `root` to be the location of the tree as a
+                        path value, such as `./.`, or null, but got ${if builtins.isInt rawRoot.path then "an" else "a"} ${builtins.typeOf rawRoot.path}. A root reader gives it
+                        (`lib.caisson.roots.flake inputs ./.` in a flake, `lib.caisson.roots.git ./.`
+                        in a git working tree).
+                      '';
+                }
+              else
+                { }
+            )
           else
             builtins.throw ''
               mkLib expects `root` to be the identity of the tree being built, an
