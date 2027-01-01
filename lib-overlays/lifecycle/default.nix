@@ -4709,6 +4709,44 @@ let
         }
         // (if name == null then { } else { inherit name; });
 
+        # The `namespaces` of a stage's manifest, read from that stage's
+        # lib. `caisson-core` lists the names in
+        # `caisson-core`. The namespace of the composition, under
+        # `name`, and the namespace of each listed project, under the
+        # name `projects` gives it, map each of their attributes to its
+        # names when it is an attribute set, and to null when it is
+        # not one or throws. A project whose namespace the lib does not hold as an
+        # attribute set is left out. Recording them forces each
+        # attribute of those namespaces only far enough to tell whether
+        # it is an attribute set, and forces no attribute of
+        # `caisson-core`.
+        namespacesIn =
+          stageLib:
+          let
+            isSet =
+              value:
+              let
+                tried = builtins.tryEval (builtins.isAttrs value);
+              in
+              tried.success && tried.value;
+            namesOf = value: if isSet value then builtins.attrNames value else null;
+            projectNames = builtins.filter (projectName: projectName != "caisson-core") (
+              builtins.attrNames projects ++ (if name == null then [ ] else [ name ])
+            );
+            held = builtins.filter (
+              projectName: stageLib ? ${projectName} && isSet stageLib.${projectName}
+            ) projectNames;
+          in
+          builtins.listToAttrs (
+            builtins.map (projectName: {
+              name = projectName;
+              value = builtins.mapAttrs (_: namesOf) stageLib.${projectName};
+            }) held
+          )
+          // {
+            caisson-core = builtins.attrNames stageLib.caisson-core;
+          };
+
         coreManifest = stageManifest // {
           childless = true;
           entries = builtins.map (key: {
@@ -4716,10 +4754,12 @@ let
             opaque = false;
           }) coreNames;
           history = coreHistory;
+          namespaces = namespacesIn coreLib;
         };
 
         bootstrapManifest = stageManifest // {
           childless = true;
+          namespaces = namespacesIn bootstrapLib;
           inherit entries;
           history = bootstrapHistory;
           libOverlayImports = libOverlaySelectionRecord;
@@ -4727,6 +4767,7 @@ let
 
         registeredManifest = stageManifest // {
           childless = true;
+          namespaces = namespacesIn registeredLib;
           inherit configs entries;
           libOverlayImports = libOverlaySelectionRecord;
           history = registeredHistory;
@@ -4788,6 +4829,7 @@ let
 
         fullManifest = registeredManifest // {
           childless = false;
+          namespaces = namespacesIn finalLib;
           inherit history pkgSets;
         };
 
