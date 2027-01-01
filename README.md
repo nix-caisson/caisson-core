@@ -716,9 +716,9 @@ manifest belongs to. `caisson-core` lists the names in
 `caisson-core`. The namespace of the composition, under its `name`,
 and the namespace of each listed project, under its name in
 `projects`, map each of their attributes to its names when it is an
-attribute set, and to null when it is not. A project whose namespace
-the lib does not hold is left out. The manifest of each stage reads
-the lib of that stage.
+attribute set, and to null when it is not one or throws. A project
+whose namespace the lib does not hold as an attribute set is left
+out. The manifest of each stage reads the lib of that stage.
 
 **`entries`** lists each entry as `{ key, opaque }`, with the entries
 caisson-core forces first. An entry is opaque when its key names no

@@ -4715,7 +4715,7 @@ let
         # `name`, and the namespace of each listed project, under the
         # name `projects` gives it, map each of their attributes to its
         # names when it is an attribute set, and to null when it is
-        # not. A project whose namespace the lib does not hold as an
+        # not one or throws. A project whose namespace the lib does not hold as an
         # attribute set is left out. Recording them forces each
         # attribute of those namespaces only far enough to tell whether
         # it is an attribute set, and forces no attribute of
