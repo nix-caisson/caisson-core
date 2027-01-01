@@ -372,6 +372,32 @@ refuses "a root whose outPath is null is refused where the out path is read" \
   "mkLib expects the \`outPath\` of \`root\` to be the location of the tree" \
   "being built, a path or a string, but got null."
 
+refuses "a root without outPath says when root is null" \
+  "((import ./.).mkLib { dependencies = { }; root = { path = ./.; }; }).caisson-core.libManifest.root" \
+  "mkLib expects \`root\` to be the identity of the tree being built, an" \
+  "or null for a library that no" \
+  "project tree is built from, such as one composed inside a test or a" \
+  "check, but got" \
+  "a set without outPath."
+
+# finalizeTop and finalizeChild on a function that returns no
+# manifest: the refusal opens with the declaration it names.
+refuses "finalizeTop on a configuration that returns no manifest names the top configuration" \
+  "((import ./.).mkLib { dependencies = { }; name = \"p\"; }).caisson-core.finalizeTop ({ name, parent }: 42)" \
+  "error: The top configuration did not return a manifest, or manifests by system."
+
+refuses "finalizeChild on a configuration that returns no manifest names the configuration" \
+  "lib.caisson-core.finalizeChild { name = \"x\"; parent = lib.caisson-core.libManifest; } ({ name, parent }: 42)" \
+  "error: The configuration \`x\` did not return a manifest, or manifests by system."
+
+refuses "a package config that returns no manifest names the package config" \
+  "((import ./.).mkLib { dependencies = { }; pkgSets = _: { default = { name, parent }: 42; }; }).caisson-core.libManifest.pkgSets.default" \
+  "error: The package config \`pkgSets.default\` did not return a manifest, or manifests by system."
+
+refuses "a deferred configuration that returns no manifest names the configuration" \
+  "(lib.caisson-core.deferChild { name = \"x\"; parent = lib.caisson-core.libManifest; } (lib.caisson-core.mkDeferredConfiguration { type = \"stub\"; configuration = { name, parent, args }: 42; })).finalize { args = { }; argsSource = _: \"test\"; }" \
+  "error: The configuration \`x\`, a deferred configuration, did not return a manifest."
+
 refuses "a root whose path is an integer is refused where the path is read" \
   "$(conventionsWith '{ root = { outPath = ./.; path = 5; }; }').modules" \
   "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
