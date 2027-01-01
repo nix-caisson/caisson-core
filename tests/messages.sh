@@ -384,6 +384,18 @@ refuses "a pkgSets field of conventions that returns something other than an att
   "but it returned" \
   "a list."
 
+refuses "a defaultEcosystemSrc that returns an int is refused where the selection is read" \
+  "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrc" \
+  "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
+  "but it returned" \
+  "an int."
+
+refuses "a defaultEcosystemSrc that returns an int is refused where the names of the selection are read" \
+  "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrcNames" \
+  "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
+  "but it returned" \
+  "an int."
+
 # A root whose `outPath` is null: the refusal names `outPath` and
 # what it found where the out path is read, such as to state a pin
 # directory outside the root's `path` relative to the root.
