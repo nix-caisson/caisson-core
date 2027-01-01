@@ -9,7 +9,7 @@
 #
 #   - Nothing is composed over: every function a library holds
 #     arrives as an entry. caisson-core ships no entry for any
-#     ecosystem; an entry that loads a library from a source reads the
+#     ecosystem; an entry that loads a library from a source takes the
 #     source the composition supplies from `prev` (`ecosystemSrc`).
 #   - The `caisson-core` namespace is contributed by caisson-core's
 #     entries and nothing else.  The manifest (the capture of what
@@ -31,8 +31,8 @@
 }:
 let
 
-  # It reads nothing from the composed library, so an overlay composed
-  # after caisson-core may read it from `prev` to decide what it adds.
+  # It uses nothing from the composed library, so an overlay composed
+  # after caisson-core may call it through `prev` to decide what it adds.
   /**
     The source tree that a project supplies for an ecosystem, such as
     the nixpkgs checkout that NixOS modules come from.
@@ -45,18 +45,18 @@ let
     else the source the composition pins under the name, or else null.
     The arguments of the `mkLib` call fix the result.
 
-    An overlay that adds names read from a source calls `ecosystemSrc`
+    An overlay that adds names loaded from a source calls `ecosystemSrc`
     on `prev`. `prev.caisson-core.ecosystemSrc "nixpkgs-lib"` returns
     the nixpkgs library source that the flake whose `mkLib` call
     composes the overlay supplies, whichever flake registered the
     overlay. The caisson
     `nixpkgs-lib` integration finds its source this way. Such an overlay
-    reads `prev.caisson-core` and not `prev.caisson`. It can apply
-    before the caisson overlay that adds the names of `lib.caisson`,
-    and `prev.caisson` then lacks `ecosystemSrc`. Where that overlay
-    applies first, `prev.caisson.ecosystemSrc` reads the composed
-    library, so an overlay whose names come from the source cannot
-    read it.
+    calls `prev.caisson-core.ecosystemSrc` and not
+    `prev.caisson.ecosystemSrc`. It can apply before the caisson
+    overlay that adds the names of `lib.caisson`, and `prev.caisson`
+    then lacks `ecosystemSrc`. Where that overlay applies first,
+    `prev.caisson.ecosystemSrc` depends on the composed library, so an
+    overlay whose names come from the source cannot call it.
 
     # Inputs
 
@@ -101,7 +101,7 @@ let
   #     imports its neighbour still meets the neighbour here.
   #   - An import is a name or an entry. A name is looked up in the
   #     registry of the tree that registers the importer. An entry
-  #     under a key the registry holds is read from the registry, so
+  #     under a key the registry holds resolves to the registered entry, so
   #     registering under a name replaces that entry for everything
   #     that imports it.
   #   - A selection applies each entry after the entries it imports
@@ -155,7 +155,7 @@ let
     (
       if projectName == "" then
         [
-          "It is empty. A module of the registry is keyed `modules.<class>.<name>@<project>`, and an empty project in that key is read as no project."
+          "It is empty. A module of the registry is keyed `modules.<class>.<name>@<project>`, and an empty project in that key counts as no project."
         ]
       else
         [ ]
@@ -163,7 +163,7 @@ let
     ++ (
       if holds "@" then
         [
-          "It holds `@`. A module of the registry is keyed `modules.<class>.<name>@<project>`, and the project is read as what follows the last `@`."
+          "It holds `@`. A module of the registry is keyed `modules.<class>.<name>@<project>`, and the project is what follows the last `@`."
         ]
       else
         [ ]
@@ -171,7 +171,7 @@ let
     ++ (
       if holds "/" then
         [
-          "It holds `/`. An entry of a consumed project is named `<project>/<name>`, and a name that holds `/` is read as the name of an entry the project took from another project."
+          "It holds `/`. An entry of a consumed project is named `<project>/<name>`, and a name that holds `/` names an entry the project took from another project."
         ]
       else
         [ ]
@@ -213,7 +213,7 @@ let
   # in lib/default.nix: each entry after the entries it imports, a key
   # at the position of its first occurrence with the value of its
   # last, and two occurrences built from different files refused.
-  # `mkLib` applies the result as the library; `pkgOverlaysFor` reads
+  # `mkLib` applies the result as the library; `pkgOverlaysFor` takes
   # the order and the entries from the same walk and applies nothing.
 
   # Compose registered overlays into a library. The seed is the empty
@@ -229,7 +229,7 @@ let
   # from it and are linked already. A selection may also hold an entry
   # written in place; what it imports is treated as an import of a
   # registered entry is: a name, or an entry under a registered key,
-  # is read from the registry, and an entry without a key gets one
+  # resolves to the registered entry, and an entry without a key gets one
   # derived from its importer. Two entries built from different files
   # under one key are refused here, before anything is composed.
   composeRegistered =
@@ -328,7 +328,7 @@ let
           ];
     in
     # The whole `compose` result: the lib, and `meta` with the keyed
-    # order, which is computed from keys and imports alone, so reading
+    # order, which is computed from keys and imports alone, so forcing
     # it applies no overlay.
     overlays: compose { entries = builtins.concatMap flattenOverlay overlays; };
 
@@ -439,7 +439,7 @@ let
       # reach the registry of the composition that registered them)
       # and the mkModule of the composition arrive through here, closed
       # over the flake of the overlay. Bound lazily: an overlay
-      # reads them inside `overlay = final: prev:` or inside a
+      # uses them inside `overlay = final: prev:` or inside a
       # function it defines, never while it is being registered.
       extraOverlayClosure ? { },
     }:
@@ -505,7 +505,7 @@ let
   # An entry built from a file records the file as its `origin`, the
   # identity the selection compares when a key is reached twice; an
   # entry built from a function has none. An entry imports a sibling
-  # by reading it from the registry of the composition that registered
+  # by referring to it in the registry of the composition that registered
   # it, `closure-lib.caisson-core.libManifest.pkgOverlays.<name>`,
   # where it already carries its key. Already-built entries (another
   # flake's exported pkgOverlays) arrive through `projects`.
@@ -566,7 +566,7 @@ let
     mkPkgOverlay;
 
   # The selection is walked by `compose`, as a lib overlay selection
-  # is, and read from its `meta`, so that nothing is applied.
+  # is, and taken from its `meta`, so that nothing is applied.
   /**
     Turns a selection of [package overlay](../concepts/library-overlays.md#package-overlays-and-library-overlays)
     entries into the list of nixpkgs overlays that a package set
@@ -686,7 +686,7 @@ let
     `imports`. It keeps every other wrapper attribute as it is, such as
     `_file`, `key`, `options`, and `config`. So the function under a
     chain of such wrappers receives the arguments.
-    [`mkModule`](lib-caisson.md#lib.caisson.mkModule) reads a wrapper
+    [`mkModule`](lib-caisson.md#lib.caisson.mkModule) unwraps a wrapper
     the same way when it applies the closure, whether the wrapper is
     given directly or in a file.
 
@@ -724,7 +724,7 @@ let
     Finds the manifest in the value that a file returns, such as a
     caisson top's `default.nix`.
 
-    A tool that reads a caisson top without a flake therefore needs
+    A tool that evaluates a top configuration without a flake therefore needs
     only its `default.nix`. The value may be:
 
     - a manifest, which is returned as it is;
@@ -794,7 +794,7 @@ let
     `namedKeys manifest name` is `<project>/<name>` for each project in
     the manifest's `projects`, in the order of their names, followed by
     `name`. Each registry contains the keys of this list that are
-    registered in it. The default selection of library overlays reads
+    registered in it. The default selection of library overlays takes
     its keys from `namedKeys`, and so do caisson's module selections
     and package overlay selections.
     A key with more than one `/` is not among them. A listed project
@@ -806,7 +806,7 @@ let
 
     `manifest`
 
-    : The library manifest. Only its `projects` is read.
+    : The library manifest. Only its `projects` is used.
 
     `name`
 
@@ -843,7 +843,7 @@ let
     position recorded in a manifest can say which project the file
     belongs to.
 
-    It knows the sources that the library manifest knows. A project is
+    It looks among the sources that the library manifest records. A project is
     named as the module keys and the `origin` of a history event name
     it:
 
@@ -986,8 +986,8 @@ let
   # Finalize a child configuration. What an integration's
   # `mkConfiguration` returns is an attribute set holding the
   # integration as `type`, callable through `__functor` as a function
-  # `{ name, parent }: <manifest>`, since a configuration learns its
-  # name and its parent from where it is declared; the parent calls
+  # `{ name, parent }: <manifest>`, since a configuration gets its
+  # name and its parent from the call; the parent calls
   # it with the name the child is declared under and its childless
   # manifest. A plain function of `{ name, parent }` is finalized
   # too. The pattern must name exactly `name` and `parent`, so
@@ -1062,7 +1062,7 @@ let
     A configuration is an attribute set called through `__functor`, as
     [`mkConfiguration`](lib-caisson.md#lib.caisson.mkConfiguration)
     builds it, or a plain function of `{ name, parent }`.
-    `finalizeChild` first reads the pattern of either and requires
+    `finalizeChild` first checks the pattern of either and requires
     exactly `name` and `parent`. Any other value declared where a
     configuration belongs is refused there, with a message saying what
     a configuration is. A per-system configuration returns its
@@ -1146,7 +1146,7 @@ let
   configurationMarker = "_caissonConfiguration";
 
   # `parent` carrying `crossChildLevels` into a configuration. Nothing
-  # of `crossChildLevels` is read here, so finalizing a child does not
+  # of `crossChildLevels` is forced here, so finalizing a child does not
   # evaluate its parent.
   withCrossChildLevels =
     crossChildLevels: parent: parent // { ${crossChildLevelsKey} = crossChildLevels; };
@@ -1351,7 +1351,7 @@ let
     `_: "NixOps4"`. The manifest does not contain the arg values.
     `finalize` fills the args against the `argsNeeded` in the manifest
     it returns, so an arg that the caller did not give fails when it is
-    read, with an error that names the arg. Every caller that finalizes
+    forced, with an error that names the arg. Every caller that finalizes
     a deferred configuration calls `finalize`. Those callers are the
     deployment tool, a tool that walks the manifest tree ahead of time,
     and caisson when it evaluates a parent that was given args.
@@ -1521,8 +1521,8 @@ let
   # each arg `needed` declares that `given` lacks replaced by an error
   # with the fixed text `caisson-deferred: needs <path>`, which tools
   # read. A given value is passed on without being evaluated. The
-  # evaluation reads `needed` from the manifest it returns, so each
-  # level of `needed` is read only when the args at that level are,
+  # evaluation takes `needed` from the manifest it returns, so each
+  # level of `needed` is forced only when the args at that level are,
   # and the names at a level must not depend on the args below that
   # level.
   # Where `needed` declares args beneath a name, the value given there
@@ -1722,7 +1722,7 @@ let
       builtins.genList (i: builtins.elemAt history (length + i)) (builtins.length history - length)
     ) beneath;
 
-  # The record fields a module evaluation reads from its parent: the
+  # The record fields a module evaluation takes from its parent: the
   # declared facts and the registries, which are views over the chain.
   inheritedFields = {
     configs = null;
@@ -1914,7 +1914,7 @@ let
   # - `excludedDefaultTags`, tags removed from those default tags, in
   #   force as `excludedDefaultTags`.
   #
-  # caisson-core reads no entry: the integration applies them.
+  # caisson-core uses no entry: the integration applies them.
   handedDownFields = {
     extraDefaultModuleImports = "defaultModuleImports";
     excludedDefaultModuleImports = "excludedDefaultModuleImports";
@@ -1923,7 +1923,7 @@ let
   };
 
   # What the container `container` of an evaluation hands down,
-  # read from what its integration's `evaluate` returned: each list of
+  # taken from what its integration's `evaluate` returned: each list of
   # `handedDownFields`, by class, empty where `evaluate` gives none.
   handedDownOf =
     evaluated: container:
@@ -1977,7 +1977,7 @@ let
     );
 
   # Whether an evaluation sets `unsafeCrossChildReferences` for some
-  # class in any of the three containers, read from what its
+  # class in any of the three containers, taken from what its
   # integration's `evaluate` returned.
   crossChildSetBy =
     evaluated:
@@ -2006,7 +2006,7 @@ let
   # What the full evaluation `full` of a configuration gives the
   # configurations it finalizes through `unsafeCrossChildReferences`,
   # given `crossChildLevels`, what reached that configuration, and
-  # `childless`, its childless manifest, which the settings are read
+  # `childless`, its childless manifest, which the settings are taken
   # from. Each of the three fields holds, by class, the full manifest
   # of the level that set it to true, or null where that level set it
   # to false:
@@ -2028,7 +2028,7 @@ let
   # system is no level, so the configurations at the system receive
   # these as they are. They travel through the `finalizeChild` and
   # `deferChild` of the lib of the full evaluation (`withEvaluation`),
-  # and no manifest holds them. A configuration reads the full
+  # and no manifest holds them. A configuration gets the full
   # evaluation of a level only as its `crossChildLevel`, which its
   # full manifest alone holds (`configurationFor`).
   crossChildLevelsBeneath =
@@ -2083,7 +2083,7 @@ let
   # it receives none of them and passes them on.
   #
   # `crossChildLevel` is the full manifest of the level whose children
-  # this configuration may read (`unsafeCrossChildReferences`), taken
+  # this configuration may refer to (`unsafeCrossChildReferences`), taken
   # from `crossChildLevels`, what the evaluation that finalized it gave
   # it (`crossChildLevelsBeneath`), null where none set it for the
   # class or the setting that wins is false. A setting through
@@ -2193,7 +2193,7 @@ let
 
   # A module evaluation as a configuration, what an integration's
   # constructor returns: an attribute set that holds the integration as
-  # `type`, which is read without calling it, and that is called
+  # `type`, which is available without calling it, and that is called
   # through `__functor` as a function of `{ name, parent }`, which
   # builds the evaluation's manifest once its name and its parent are
   # known. `final` is the lib the constructor lives in, the lib the
@@ -2215,7 +2215,7 @@ let
   # selection of that class beneath; `defaultPkgs`, a selection of the
   # package set in force beneath, null when the evaluation makes none;
   # and `systems`, the list of systems in force beneath, null when the
-  # evaluation states none. They are read from the childless view.
+  # evaluation states none. They are taken from the childless view.
   # The children of the evaluation inherit them, and so do the
   # configurations nested deeper. Each descendant may replace the
   # package set and the systems for itself and its descendants, and
@@ -2243,7 +2243,7 @@ let
   # may also return `forNearestChildren`, what the evaluation gives the
   # nearest descendants of a class:
   # `extraDefaultModuleImports`, by class a list of default selections
-  # of the same shape as those of `forChildren`. It is read from the
+  # of the same shape as those of `forChildren`. It is taken from the
   # childless view. An addition for class C passes through the
   # configurations of other classes and the systems beneath the
   # evaluation, and it is added to the default of C at each
@@ -2277,19 +2277,19 @@ let
   # them. Set through `forDirectChildren`, it applies to those among
   # its direct children. The configurations it applies to get the
   # full evaluation of this one as `crossChildLevel` on their full
-  # manifests, beside the childless manifest every reader of the
+  # manifests, beside the childless manifest that every user of the
   # parent gets. Their childless manifests, which their children
   # receive as `parent` and their descendants find among their
   # ancestors, hold null there, so a configuration of another class
-  # reads the full evaluation on no manifest of an ancestor. A
+  # finds the full evaluation on no manifest of an ancestor. A
   # classless configuration has no `crossChildLevel` field.
   #
   # `evaluate` may name `crossChildFull` in its pattern. It then
   # receives the full manifest of the configuration in both views,
   # where the configuration sets `unsafeCrossChildReferences` for some
   # class, and null elsewhere: the route by which a childless
-  # evaluation reads the children of the configuration, as a composite
-  # of the nixops4 integration reads its members. It is an argument of
+  # evaluation gets the children of the configuration, as a composite
+  # of the nixops4 integration gets its members. It is an argument of
   # the call alone, so no manifest and no lib holds it.
   #
   # `evaluate` may also return `argsNeeded` and `discoverArgs`, for a
@@ -2307,7 +2307,7 @@ let
   # `evaluate` may also return `events`, the events the evaluation
   # records, in the order they happened: each with its `operation`
   # (`declaration` for what is handed to the evaluator), its `key` and
-  # its `origin`, `{ project, file }`. They are read from the
+  # its `origin`, `{ project, file }`. They are taken from the
   # childless view. The manifest's `history` is the history of its
   # parent, then these events, each with the manifest's name path,
   # its type and its index within its operation, then, on the full
@@ -2317,7 +2317,7 @@ let
   # to its manifest, such as the account of how it selected its
   # modules. `recordFromEvaluation` lists the names of those fields,
   # since the names of the fields of a manifest are known before
-  # anything evaluates: the evaluation reads its manifest. Each view
+  # anything evaluates: the evaluation takes its manifest as an argument. Each view
   # records what its evaluation returns under those names. As for the
   # `record` of the integration, they may not name a field
   # mkConfiguration writes.
@@ -2329,9 +2329,9 @@ let
   # children are finalized against: the full
   # manifest carries it as `childlessManifest`, and `evaluate` hands it
   # to `finalizeChild` as the parent of each child. The full view is
-  # the manifest returned, and its `children` are read from the full
+  # the manifest returned, and its `children` are taken from the full
   # evaluation alone. Nothing forces the childless evaluation until a
-  # child, or a reader of `childlessManifest`, reads its value, so a
+  # child, or code that uses `childlessManifest`, forces its value, so a
   # configuration with no children is evaluated once.
   #
   # With `perSystem`, the integration evaluates a configuration at a
@@ -2340,15 +2340,15 @@ let
   # evaluations by system, as many as there are systems in force.
   # Where none is in force it evaluates nothing and returns
   # `{ _type = "caisson-no-evaluations"; type; }` (`isNoEvaluations`),
-  # so the integration can be read from what a plain function of
+  # so the integration can be found in what a plain function of
   # `{ name, parent }` returns. `finalizeChild` turns that into no
   # evaluations, `{ }`, so the configuration adds no outputs and no
   # children to its parent. In the tree the system sits above the
   # name. Each evaluation is a manifest as above, under the name it is
   # declared by, with its system as `system`, and its parent is the
   # system: a manifest of type `system`, named by the system, beneath
-  # the parent that declares the configuration. The configuration sees
-  # that system without what is declared under it. The parent's full
+  # the parent that declares the configuration. The configuration gets
+  # that system as its parent without what is declared under it. The parent's full
   # manifest holds each system under `children.system`, with the
   # evaluations declared at it by integration and then name, beside
   # the configurations that are evaluated once for every system,
@@ -2371,15 +2371,15 @@ let
   # systems in force where the configuration is declared. A per-system
   # configuration takes its system from there, so it may not state one.
   #
-  # The configuration holds its integration as `type`, which a reader
-  # reads without finalizing it, and it is called as the function
+  # The configuration holds its integration as `type`, which is
+  # available without finalizing it, and it is called as the function
   # `{ name, parent }` through `__functor`. It carries the marker
   # `configurationMarker`, so `finalizeChild` hands it
   # `crossChildLevels` with its parent.
   mkConfigurationFor =
     final: args:
     let
-      # Applying the pattern checks the arguments when `type` is read.
+      # Applying the pattern checks the arguments when `type` is forced.
       configuration = configurationFor final args;
     in
     builtins.seq configuration {
@@ -2544,7 +2544,7 @@ let
               );
               # The checked `forChildren.systems`. A refused list fails
               # the children of the full manifest, which the output
-              # names of a caisson top read, so it fails every output
+              # names of a top configuration depend on, so it fails every output
               # whatever is nested in the configuration.
               childSystems = checkedChildSystems manifest ((evaluated.forChildren or { }).systems or null);
               children =
@@ -2602,10 +2602,10 @@ let
                 }
                 // (if childless then { } else { inherit childlessManifest; })
                 # The childless manifest is the parent of the children,
-                # their ancestors hold it, and its lib is what its
-                # readers reach through its value. It holds null as
+                # their ancestors hold it, and its lib is what code
+                # finds through its value. It holds null as
                 # `crossChildLevel` and `crossChildLevelPath`, so only
-                # the full evaluation of a configuration reads the
+                # the full evaluation of a configuration gets the
                 # level that `unsafeCrossChildReferences` gives it.
                 // (
                   if childless && base ? crossChildLevel then
@@ -2773,9 +2773,8 @@ let
     dropped. A segment is kept as its name, or as `type/name` where the
     branches of that fork have the same name under more than one type.
     A segment is also kept as `type/name` where its name would make a
-    path in its branch read the same as a path in another branch of
-    that fork. A path reads as its kept segments written out with `/`
-    between them. The segment in that fork is then written as
+    path in its branch equal to a path in another branch of that fork.
+    A path is written as its kept segments joined with `/`. The segment in that fork is then written as
     `type/name` in every path in the branch, and the other branches keep
     their names. The segments below that fork are kept by the forks
     below it.
@@ -2818,7 +2817,7 @@ let
     `structural/nixos`, and `structural/c`. The branches `nixos/a` and
     `structural/a` have the name `a`, so each is kept as `type/name`.
     The branch `structural/nixos` contains two paths, which fork again
-    in `a` and `b`. Kept as `nixos`, its first path would read
+    in `a` and `b`. Kept as `nixos`, its first path would be
     `nixos/a/h`, as the first path in the example does. So that branch
     is kept as `structural/nixos`, in each of its paths. The branch `c`
     clashes with nothing and keeps its name.
@@ -2965,7 +2964,7 @@ let
     Says which library overlays define a name in the composed library.
     It tells, for example, where `lib.my-project.greet` comes from.
 
-    It reads the layer events of the manifest's
+    It takes the layer events of the manifest's
     [`history`](lib.md#manifest), and returns the layers that define an
     attribute path in the lib, in the order they apply. The last layer
     defines the value that the lib has, and the earlier definitions are
@@ -3106,9 +3105,9 @@ let
           # arg list: `{ closure-lib, mkModule, ... }: <module>`.
           let
             # `moduleClass` is the registry key the module is given
-            # for, which mkModules reads from the path of the entry
+            # for, which mkModules takes from the path of the entry
             # (`<dir>/<key>/<name>`). It need not be the class of the
-            # module: caisson reads the registered configurations of
+            # module: caisson registers the configurations of
             # its flake-parts integration, of the class `flake`, under
             # the key `flake-parts` (`configs/flake-parts/<name>`).
             provenance =
@@ -3168,7 +3167,7 @@ let
       # pinned, or a path or a string naming a store path, which has
       # no `pin`. Reading pin files into this shape is for a reader
       # outside caisson-core. The composition's overlays and modules
-      # read these from the manifest of `closure-lib`; a composition
+      # get these as `closure-lib.caisson-core.libManifest.dependencies`; a composition
       # with no dependencies passes `dependencies = { };`.
       dependencies,
       # The identity of the tree being built: an attribute set with
@@ -3176,7 +3175,7 @@ let
       # (`rev`, `dirty` and the like); null for a composition that is
       # not a caisson top, a library composed inside a test or a check.
       # `outPath` is required and never null; it is checked when it is
-      # read, since a flake's `self.outPath` cannot be read while the
+      # forced, since a flake's `self.outPath` cannot be forced while the
       # flake's outputs are computed. `path` is the location of the tree as a path value, such as
       # `./.` at the call site, or null where the root names none. A
       # pin directory inside `outPath` or `path` is recorded relative
@@ -3271,10 +3270,10 @@ let
 
         rawRoot = resolvedArgs.root or null;
         # A root's `outPath` is refused when it is null. The check runs
-        # where `outPath` is read, so the root of a flake, whose
-        # `outPath` is `self.outPath`, is not read while the outputs
-        # are computed. A root's `path` is refused, where it is read,
-        # when it is neither a path value nor null.
+        # where `outPath` is forced, so the root of a flake, whose
+        # `outPath` is `self.outPath`, is not forced while the outputs
+        # are computed. A root's `path` is refused, when it is forced,
+        # if it is neither a path value nor null.
         root =
           if rawRoot == null then
             null
@@ -3318,11 +3317,11 @@ let
             '';
 
         # The registry arguments that `conventions` gives for the root's
-        # `path`, by name. A field is read with `or null`, so a field
+        # `path`, by name. A field is taken with `or null`, so a field
         # that `conventions` does not give is no registration, and a
-        # field that names no registry argument is never read.
-        # `conventions` needs a root with a `path`, since the path is
-        # what it reads the registrations under.
+        # field that names no registry argument is never forced.
+        # `conventions` needs a root with a `path`, since it takes the
+        # path as its argument.
         rawConventions = resolvedArgs.conventions or null;
         conventionArgs =
           let
@@ -3339,15 +3338,15 @@ let
             ''
           else if root == null then
             builtins.throw ''
-              mkLib was given `conventions` and no `root`. `conventions` reads the
-              registrations under the root's `path`; pass a `root` that names it, as the
-              root readers of caisson give one (${rootReaders}).
+              mkLib was given `conventions` and no `root`. `conventions` takes the root's
+              `path` and gives the registrations under it; pass a `root` that names it, as
+              the root readers of caisson give one (${rootReaders}).
             ''
           else if (root.path or null) == null then
             builtins.throw ''
               mkLib was given `conventions` and a `root` whose `path` is null.
-              `conventions` reads the registrations under the root's `path`; pass a
-              `root` that names it, as the root readers of caisson give one
+              `conventions` takes the root's `path` and gives the registrations under it;
+              pass a `root` that names it, as the root readers of caisson give one
               (${rootReaders}).
             ''
           else if !builtins.isAttrs result then
@@ -3368,10 +3367,10 @@ let
         # directory in the working tree as its `path` and the fetched
         # copy as its `outPath`, such as the root `roots.git` of caisson
         # returns, and a directory inside either is stated relative to
-        # the root. The root's `outPath` is read only for a dependency
-        # with a `pin.dir` outside its `path`: at a flake caisson top
-        # the root's out path is `self.outPath`, which the flake's
-        # outputs cannot read while they are being computed.
+        # the root. The root's `outPath` is used only for a dependency
+        # with a `pin.dir` outside its `path`: in a flake the root's out
+        # path is `self.outPath`, which the flake's outputs cannot force
+        # while they are being computed.
         recordedDependencies =
           let
             relativeTo =
@@ -3417,10 +3416,10 @@ let
             # `pin.follows`. Its tree is the tree of the input it lands
             # on, and it has no lock entry to move, so an `upgrades`
             # entry for it is refused. The refusal is raised where a
-            # field of its `upgrade` is read: `pins.flake` reads
+            # field of its `upgrade` is forced: `pins.flake` reads
             # `pin.follows` from the lock in `self`, which the outputs of
             # a flake cannot read while they are being computed, so mkLib
-            # does not read it when it checks `upgrades`. The names of
+            # does not force it when it checks `upgrades`. The names of
             # `upgrade` are fixed, as those of a `pin` are.
             withUpgrade =
               name: dependency:
@@ -3708,7 +3707,7 @@ let
         rawName = resolvedArgs.name or null;
 
         # The platforms the tree builds on, declared here and
-        # read from the manifest by whatever needs a system list
+        # taken from the manifest by whatever needs a system list
         # before any evaluation names a host platform. Null when the
         # composition declares none.
         systems =
@@ -3732,7 +3731,7 @@ let
             rawSystems;
 
         # The project's name: the name the tree holds for itself,
-        # declared here and read from the manifest. A
+        # declared here and taken from the manifest. A
         # configuration no parent declares takes it as its name, since
         # a name is otherwise the attribute a parent declares a child
         # under and a parentless evaluation has no such attribute, and
@@ -3746,7 +3745,7 @@ let
             builtins.throw ''
               mkLib expects `name` to be the string naming the project, which is
               also the namespace it contributes to the composed library (e.g.
-              `"my-project"`, read as `lib.my-project`), but got ${if builtins.isInt rawName then "an" else "a"} ${builtins.typeOf rawName}.
+              `"my-project"`, used as `lib.my-project`), but got ${if builtins.isInt rawName then "an" else "a"} ${builtins.typeOf rawName}.
             ''
           else if projectNameProblems rawName != [ ] then
             builtins.throw ''
@@ -3944,12 +3943,12 @@ let
         # which `manifestOf` finds. The manifest of its top
         # configuration holds what the project exports, as
         # `outputs.exports`: the entries its `exported` selectors
-        # chose. That is what is read, and the other attributes of the
+        # chose. That is what is used, and the other attributes of the
         # project are ignored. A flake built with caisson can therefore
         # export an entry to the flakes that list it in `projects`
         # without publishing that entry as a flake output.
         #
-        # A project with no such manifest is read as an attribute set
+        # A project with no such manifest is taken as an attribute set
         # that holds `libOverlays`, `pkgOverlays`, `modules`,
         # `evalDataDirs` and `sourceDirs` itself. A project with none of
         # them is refused, since it would contribute nothing.
@@ -3987,7 +3986,7 @@ let
         # its imports carry renamed by `projectKey`. An entry that
         # imports its neighbour therefore meets the neighbour in this
         # registry. Each entry records the project that contributed
-        # it in `project`. An entry is read when it is selected or
+        # it in `project`. An entry is forced when it is selected or
         # exported, and an error it raises then names the entry and the
         # project (`readingEntry`).
         contributedOverlays =
@@ -4018,15 +4017,15 @@ let
         projectLibOverlays = contributedOverlays "lib overlay" "libOverlays";
         projectPkgOverlays = contributedOverlays "package overlay" "pkgOverlays";
 
-        # An entry of a registry, read with `what` naming it in the
-        # context of an error that reading it raises.
-        readingEntry = what: entry: builtins.addErrorContext "while reading ${what}" entry;
+        # An entry of a registry, forced with `what` naming it in the
+        # context of an error that forcing it raises.
+        readingEntry = what: entry: builtins.addErrorContext "while evaluating ${what}" entry;
 
         # The project an entry of a registry came from, by name, for the
         # lib overlays and the package overlays: null for a local
         # registration, the name of the project for a contributed entry.
-        # It is read from the names alone, so an export selector that
-        # keeps the local entries reads no entry.
+        # It is computed from the names alone, so an export selector that
+        # keeps the local entries forces no entry.
         contributedProjects =
           argument:
           builtins.foldl' (
@@ -4070,7 +4069,7 @@ let
         # The groups a project contributes to a registry keyed by a
         # group and then a name, `argument` of its contribution, checked
         # to be an attribute set of groups, each an attribute set. A
-        # group is checked when it is read.
+        # group is checked when it is forced.
         groupedContribution =
           argument: projectName:
           let
@@ -4208,10 +4207,10 @@ let
         # The name of the pinned source `defaultEcosystemSrc` selects
         # for each ecosystem, or null where it returns a value it built
         # in another way. An ecosystem whose entry is null is left out,
-        # since that entry gives no source. Each name is read from the
+        # since that entry gives no source. Each name is taken from the
         # selection applied to the dependencies tagged with their names
         # (source-names.nix), so recording the names forces no
-        # dependency the selection does not read.
+        # dependency the selection does not use.
         defaultEcosystemSrcNames =
           let
             names = builtins.import ../resolve/source-names.nix;
@@ -4267,7 +4266,7 @@ let
         # `caisson-core.mkSourceDir`, that returns an attribute set of
         # kinds, each an attribute set. `constructor` is the entry
         # constructor of the registry, which the messages suggest. A
-        # kind is checked when it is read.
+        # kind is checked when it is forced.
         checkedDataDirsArgument =
           argument: constructor: raw: usual:
           if builtins.isFunction raw then
@@ -4310,7 +4309,7 @@ let
             "lib: lib.caisson-core.mkSourceDirs ./source-dirs";
 
         # A data directory registry with each entry checked when it is
-        # read: a path, or a string with store-path context, which is
+        # forced: a path, or a string with store-path context, which is
         # what the entry constructors return. A string without context
         # may name a store path that is not in the store, or a file
         # outside it, and anything else is no directory.
@@ -4339,7 +4338,7 @@ let
         # names the argument in the messages, and `what` names its
         # entries. `group` names its registry keys, which are the class
         # of a module or the integration of a configuration. A registry
-        # key is checked when it is read.
+        # key is checked when it is forced.
         checkedByRegistryKey =
           argument: what: group: registered:
           if builtins.isAttrs registered then
@@ -4368,7 +4367,7 @@ let
         # set with `overlay`, which is how the composition recognizes
         # one. `what` names the kind of overlay, and `constructor` is
         # the entry constructor of the registry, which the messages
-        # suggest. An entry is checked when it is read.
+        # suggest. An entry is checked when it is forced.
         checkedOverlays =
           argument: what: constructor: registered:
           if builtins.isAttrs registered then
@@ -4469,7 +4468,7 @@ let
         # The same construction as the composition's
         # `caisson-core.mkLibOverlay`, bound before the fixpoint
         # exists: the registered overlay set is what the fixpoint is
-        # built from, so it cannot be read back out of it.
+        # built from, so it cannot be taken from the fixpoint.
         mkLibOverlayHere = mkLibOverlayFor {
           extraOverlayClosure = {
             closure-lib = finalLib;
@@ -4491,7 +4490,7 @@ let
         # name here, whatever
         # key it carried from the tree that built it (two projects may
         # each export a `default`), and an entry imported under a
-        # registered name is read from the registry, so registering
+        # registered name resolves to the registered entry, so registering
         # under a name replaces the entry of that key wherever it is
         # composed.
         #
@@ -4649,8 +4648,8 @@ let
 
         # The lib is built in stages, each a new fixpoint over the
         # seed, and each carrying a manifest as `libManifest`, so
-        # `lib.caisson-core.libManifest` is always the record of
-        # the lib being read at the stage that lib is at. Each stage
+        # `lib.caisson-core.libManifest` in a lib is always the record
+        # of that lib's stage. Each stage
         # exists because something is a function of it.
         #
         #   - The core lib: caisson-core's forced entries, with the lib
@@ -4684,7 +4683,7 @@ let
         # the registered dictionaries (project entries under
         # `<project>/<name>`, locals winning a name collision), so
         # export selections drawn
-        # from the manifest see project-borne entries exactly like
+        # from the manifest treat project-borne entries exactly like
         # hand-registered entries; `projects` keeps the raw per-project
         # capture. Checks belong to the export side (integrations), not
         # here.
@@ -4709,8 +4708,8 @@ let
         }
         // (if name == null then { } else { inherit name; });
 
-        # The `namespaces` of a stage's manifest, read from that stage's
-        # lib. `caisson-core` lists the names in
+        # The `namespaces` field of a stage's manifest, listed from the
+        # lib of that stage. `caisson-core` lists the names in
         # `caisson-core`. The namespace of the composition, under
         # `name`, and the namespace of each listed project, under the
         # name `projects` gives it, map each of their attributes to its
@@ -4782,7 +4781,7 @@ let
         };
 
         # The package configs, declared in the lib phase so that every
-        # evaluation under this lib can read their sets from the
+        # evaluation under this lib can take their sets from the
         # manifest. The `pkgSets` function receives the registered lib,
         # and each config it declares is a configuration, as an
         # integration's `mkConfiguration` returns it, or a plain function
@@ -4884,9 +4883,9 @@ let
           else
             let
               # Refused when the attribute set is merged, not when a
-              # manifest is read: an unknown name such as `libManifest`
+              # manifest is forced: an unknown name such as `libManifest`
               # is shadowed by the stage's binding and would never
-              # be read.
+              # be forced.
               unknown = builtins.filter (attr: !(builtins.elem attr phaseManifests)) (
                 builtins.attrNames given
               );
@@ -4912,8 +4911,8 @@ let
         # manifest and the given phase manifests filled in. The stage
         # carries `caisson-core.withManifests`, which rebuilds it from
         # the same declaration with more phase manifests filled in: a
-        # new fixpoint, so everything that reads a phase manifest
-        # through the fixpoint sees it, and not an attribute merge over
+        # new fixpoint, so everything that refers to a phase manifest
+        # through the fixpoint gets it, and not an attribute merge over
         # a built lib.
         #
         # `compose` applies the keyed entries first, in the order its walk
@@ -4953,14 +4952,14 @@ let
                     /**
                       Adds the manifest of a package set or a module
                       evaluation to a library, so code in that library can
-                      read which package set or evaluation it belongs to.
+                      refer to the package set or evaluation it belongs to.
 
                       Each stage of a library that `mkLib` builds has
                       `withManifests`. It rebuilds that stage with the given
                       manifests filled in: the same entries and the same
                       `libManifest`, composed as a new fixed point. Code in
-                      the library that reads `lib.caisson.pkgsManifest` then
-                      sees the manifest, and
+                      the library that refers to `lib.caisson.pkgsManifest`
+                      then gets the manifest, and
                       [`manifestOf`](lib-caisson.md#lib.caisson.manifestOf)
                       returns it.
 
@@ -5137,7 +5136,7 @@ let
         # the layer defines, where it binds them and the values they
         # had after it), and `prev`, the accumulation it received,
         # which tells a name it defines from a name it carries over;
-        # `definers` reads both lazily.
+        # `definers` forces both lazily.
         originOf = entry: {
           project = if (entry.project or null) == null then name else entry.project;
           file = entry.origin or null;
@@ -5339,10 +5338,10 @@ in
         [`finalizeChild`](lib-caisson.md#lib.caisson.finalizeChild)
         calls with `{ name, parent }`. The configuration is an attribute
         set whose `type` is the integration. It is called through
-        `__functor`. Reading `type` evaluates nothing of the
+        `__functor`. Forcing `type` evaluates nothing of the
         configuration. Nothing is evaluated when it is called. The
-        manifest that the configuration returns reads `value`,
-        `outputs`, and `children` from `evaluate` when they are read.
+        manifest that the configuration returns takes `value`,
+        `outputs`, and `children` from `evaluate` when they are forced.
 
         A name in `record` or in `recordFromEvaluation` that names a
         field that `mkConfiguration` writes is refused.
@@ -5370,7 +5369,7 @@ in
         - `events`, the events the evaluation records, in the order they
           happened. Each has an `operation`, a `key`, and an `origin` of
           the form `{ project, file }`. One operation is `declaration`,
-          for what is handed to the evaluator. The events are read from
+          for what is handed to the evaluator. The events are taken from
           the childless evaluation. The `history` of the manifest is the
           history of its parent followed by these events. Each event
           there also has the name path and the type of the manifest, and
@@ -5425,7 +5424,7 @@ in
         - `systems`, the systems its children are evaluated for. It is
           null when the configuration lists no systems.
 
-        They are read from the childless evaluation result and recorded
+        They are taken from the childless evaluation result and recorded
         on the manifest as `forChildren`. A child configuration inherits
         the selections its parent has, extended by what the parent gives
         in `forChildren`. Its manifest records the selections added by the
@@ -5489,10 +5488,10 @@ in
         configuration adds no outputs and no children to its parent. A
         configuration declared under the `caisson.children.<integration>`
         option of another integration is refused whatever systems are in
-        force, none included. The option reads `type` from the
-        configuration. A plain function of `{ name, parent }` has no
-        `type`, so the option reads the integration from what calling it
-        returns. That result has `type` whatever systems are in force.
+        force, none included. The option takes the integration from the
+        `type` of the configuration. A plain function of `{ name, parent }`
+        has no `type`, so the option takes the integration from what
+        calling it returns. That result has `type` whatever systems are in force.
 
         Each evaluation result is a manifest as described above. It is
         named by its attribute name, such as `hostname2` for
@@ -5549,7 +5548,7 @@ in
         `recordFromEvaluation` ([String]; default `[ ]`)
 
         : The names of fields that the evaluation adds to the manifest.
-          Each is read from the `record` that `evaluate` returns. A field
+          Each is taken from the `record` that `evaluate` returns. A field
           is null where that `record` leaves it out. The names are given
           beside `evaluate` because the fields of a manifest are known
           before anything is evaluated. caisson's integrations record a
@@ -5624,7 +5623,7 @@ in
         manifest. A library that has no manifest, because no `mkLib`
         composed it, is refused. The `mkTopConfiguration` of an
         integration is this followed by the step that turns the result
-        into what a tool reads.
+        into the value that a tool such as topside evaluates.
 
         # Inputs
 
@@ -5704,8 +5703,9 @@ in
         flake evaluates it. Each integration has a `mkModule`
         bound to its [module class](../concepts/module-classes.md).
 
-        The registry key is the name of the first directory level that
-        [`mkModules`](lib-caisson.md#lib.caisson.mkModules) reads. In
+        The registry key is the name of the first directory level under
+        the directory passed to
+        [`mkModules`](lib-caisson.md#lib.caisson.mkModules). In
         `modules` it is the class. In `configs` it is the integration
         the configuration belongs to, which need not be the class:
         `configs/flake-parts/<name>` contains modules of the `flake` class.
@@ -5731,8 +5731,8 @@ in
         modules registers them under that key. A module imports another
         module of the same project by name through
         `closure-lib.caisson.modules.<class>.<name>`, the registry of
-        the project that registered it. It reads a pinned source of that
-        project as `closure-lib.caisson.dependencies.<name>`.
+        the project that registered it. It refers to a pinned source of
+        that project as `closure-lib.caisson.dependencies.<name>`.
 
         # Inputs
 
@@ -5784,17 +5784,17 @@ in
         `mkLibOverlay`.
 
         `closure-lib` in the closure is the composed library of the
-        project that registered the overlay, bound lazily. Read it in
+        project that registered the overlay, bound lazily. Use it in
         the `overlay` function, or in a function that the overlay
         defines. It does not exist yet while the overlay is being
-        registered. Through `closure-lib`, an integration reads the
+        registered. Through `closure-lib`, an integration refers to the
         modules that its project registers
         (`closure-lib.caisson.modules.<class>`), in whichever flake it is
-        composed later. It reads the sources that its project pins as
-        `closure-lib.caisson.dependencies.<name>`, which is read from
-        `closure-lib.caisson.libManifest.dependencies`. caisson reads
-        the `imports` list during registration, so `imports` does not
-        read `closure-lib`. It contains registry entry names as strings,
+        composed later. It refers to the sources that its project pins as
+        `closure-lib.caisson.dependencies.<name>`, which is taken from
+        `closure-lib.caisson.libManifest.dependencies`. caisson forces
+        the `imports` list during registration, so `imports` must not
+        use `closure-lib`. It contains registry entry names as strings,
         or entries.
 
         The `mkModule` in the closure belongs to the defining project,

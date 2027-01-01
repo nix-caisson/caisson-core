@@ -48,7 +48,7 @@
 #     collected in consumer-list order and applied after the entire
 #     keyed world, stacking when listed repeatedly.
 #   - Application is a classic overlay fold: `prev` is everything
-#     accumulated so far, and references through `final` see the
+#     accumulated so far, and references through `final` refer to the
 #     finished fixpoint.
 #   - An overlay's output attribute NAMES must not depend on `final`;
 #     a fixpoint whose attribute names depend on itself diverges.
@@ -183,7 +183,7 @@ let
           # held one entry, and every repeated walk is unchanged: a cut
           # off the path is of a key whose walk has ended, and that key
           # holds the same entry as the cut. The walk skips a key reached
-          # again with its entry without reading the repeated walks.
+          # again with its entry without forcing the repeated walks.
           uniform = state.changes == 0 && !state.cutDiffers;
           unchanged =
             k != null
@@ -296,7 +296,7 @@ let
   # The overlay fold, keeping each layer beside the lib: `layers` holds,
   # per entry in application order, the entry, the attrset its overlay
   # returned (`result`) and the accumulation it received (`prev`).
-  # Each is the value the fold used, so a reader of `layers` sees what
+  # Each is the value the fold used, so code that uses `layers` gets what
   # the lib was built from, and nothing is evaluated twice. Every overlay receives the finished
   # lib as `final` and the accumulation so far as `prev`, exactly as a
   # fixpoint of `extends` would give it.

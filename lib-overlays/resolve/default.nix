@@ -70,9 +70,9 @@
         `dependencies` in which each dependency that is an attribute set
         has its name added as an attribute. It returns the name recorded
         in the result. The copy forces a dependency only where the
-        selection reads it.
+        selection uses it.
         [`lib.caisson.integrations.ecosystemAccountOf`](lib-caisson-integrations.md#lib.caisson.integrations.ecosystemAccountOf)
-        reads a source's name this way.
+        gets a source's name this way.
 
         # Inputs
 
@@ -84,7 +84,7 @@
 
         `dependencies` (AttrSet; _required_)
 
-        : The dependencies that the selection reads.
+        : The dependencies that the selection takes.
 
         # Type
 

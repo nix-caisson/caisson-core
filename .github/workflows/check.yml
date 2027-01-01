@@ -47,14 +47,14 @@ jobs:
             fi
           done < <(find lib lib-overlays -name '*.nix' -print0)
           exit "$status"
-      # No Nix file reads the source tree through `self`, as
+      # No Nix file refers to the source tree through `self`, as
       # `self.outPath` or `self + "/..."` (tests/self-out-path.sh).
       - name: self-out-path lint
         run: bash tests/self-out-path.sh
       - run: nix flake check -L
       - run: nix eval -f tests summary
       # The messages of refusals, which `tryEval` in the suite above
-      # cannot read.
+      # does not return.
       - run: bash tests/messages.sh
       # The evaluation work of compositions whose imports form cycles,
       # which the suite above cannot count.
