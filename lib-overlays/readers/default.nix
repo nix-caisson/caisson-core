@@ -4,9 +4,10 @@
 # conventions fix, so a tree that keeps the layout names only the
 # directory. The readers (`mkModules`, `mkLibOverlays`,
 # `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `mkPackages`, and
-# `mkShardedPackages`), `defaultDirs`, and the entry constructors of
-# the two directory registries (`mkEvalDataDir`, `mkSourceDir`) carry
-# doc comments below.
+# `mkShardedPackages`), `defaultDirs`, the entry constructors of the
+# two directory registries (`mkEvalDataDir`, `mkSourceDir`), and
+# `mkRawPackages`, which makes the package entries the packages readers
+# return, carry doc comments below.
 #
 # Neither constructor filters files. mkLib checks the kinds and the
 # entries of both registries, local and contributed: each kind is an
@@ -43,7 +44,8 @@
 # readers differ: an entry is a directory named after an attribute
 # path, a file beside the entries is not listed, and a directory
 # without a package.nix fails where its package is called
-# (packages.nix). A tree with another layout registers by hand.
+# (packages.nix). A tree with another layout registers by hand, and
+# its packages through `mkRawPackages`.
 { ... }:
 let
 
@@ -291,15 +293,17 @@ let
     in
     if builtins.isAttrs manifest then manifest.name or null else null;
 
+  mkRawPackages = lib: functions: packages.entriesOf (projectOf lib) functions;
+
+  # The package functions of a set of package files: `mkPackage` of the
+  # library applied to each file.
+  functionsOf = lib: files: builtins.mapAttrs (_key: file: lib.caisson-core.mkPackage file) files;
+
   mkPackages =
-    lib: dir:
-    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (packages.packageFilesIn dir);
+    lib: dir: lib.caisson-core.mkRawPackages (functionsOf lib (packages.packageFilesIn dir));
 
   mkShardedPackages =
-    lib: dir:
-    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (
-      packages.shardedPackageFilesIn dir
-    );
+    lib: dir: lib.caisson-core.mkRawPackages (functionsOf lib (packages.shardedPackageFilesIn dir));
 
   /**
     The `mkLib` arguments that the layout assigns a directory under a
@@ -560,21 +564,22 @@ in
         relative to the project. Segments are separated by dots, and a
         segment that contains a dot is written in double quotes, as in
         `nodePackages."foo.js"`. An unquoted segment takes any other
-        byte but a double quote as it is, as in `1password`. An entry holds
-        the attribute path as a list, the function that `callPackage`
-        calls, the `package.nix` file, and the name of the project that
-        the library's manifest records, or null. The function is
+        byte but a double quote as it is, as in `1password`. The reader
+        gives each directory name the function
         [`lib.caisson.mkPackage`](lib-caisson.md#lib.caisson.mkPackage)
-        applied to the file, taken from the library that holds the
-        reader. The entries come in the order of the directory names.
+        makes of its `package.nix`, and passes that set to
+        [`lib.caisson.mkRawPackages`](lib-caisson.md#lib.caisson.mkRawPackages),
+        both taken from the library that holds the reader. The entries
+        are the ones `mkRawPackages` makes, in the order of the
+        directory names.
 
         The reader lists the directories at one fixed depth and builds
         the path of the `package.nix` in each. It does not check that
         the file exists, so a directory without a `package.nix` fails
         where its package is called. A file beside the directories is
         not listed. A directory that does not exist gives the empty
-        list. A project with another layout writes the registration by
-        hand.
+        list. A project with another layout passes its package
+        functions to `mkRawPackages`.
 
         # Inputs
 
@@ -628,6 +633,51 @@ in
         ```
       */
       mkShardedPackages = mkShardedPackages final;
+      /**
+        Builds the list of package entries that `mkLib` takes as
+        `packages` from an attribute set of package functions. The
+        packages readers
+        [`lib.caisson.mkPackages`](lib-caisson.md#lib.caisson.mkPackages)
+        and
+        [`lib.caisson.mkShardedPackages`](lib-caisson.md#lib.caisson.mkShardedPackages)
+        build such a set from a directory and pass it here.
+
+        Each key is the attribute path of a package, relative to the
+        project, as a directory name of `packages/` writes it, as in
+        `kdePackages.qtTopside` or `nodePackages."foo.js"`. Each value
+        is the function that `callPackage` calls, such as
+        `{ stdenv }: stdenv.mkDerivation { … }`. A package file that
+        takes the closure becomes that function through
+        [`lib.caisson.mkPackage`](lib-caisson.md#lib.caisson.mkPackage).
+        An entry holds the attribute path as a list, the function, and
+        the name of the project that the library's manifest records,
+        or null. The entries come in the order of the keys. A value
+        that is not a function is refused, naming its key, where its
+        package is called.
+
+        # Inputs
+
+        `functions`
+
+        : An attribute set from attribute path to package function.
+
+        # Type
+
+        ```
+        mkRawPackages :: AttrsOf (AttrSet -> Any) -> [Package]
+        ```
+
+        # Examples
+
+        ```nix
+        packages =
+          lib:
+          lib.caisson.mkRawPackages {
+            "kdePackages.qtFoo" = lib.caisson.mkPackage ./nix/qt-foo.nix;
+          };
+        ```
+      */
+      mkRawPackages = mkRawPackages final;
       inherit
         defaultDirs
         mkEvalDataDir

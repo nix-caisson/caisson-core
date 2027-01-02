@@ -176,8 +176,8 @@ core.mkLib {
                                       # call, given the registered lib
   packages = lib: [ ];                # package entries, given the
                                       # bootstrap lib; built with
-                                      # lib.caisson-core.mkPackages
-                                      # (see Packages)
+                                      # lib.caisson-core.mkPackages or
+                                      # mkRawPackages (see Packages)
   projects = dependencies: { inherit (dependencies) some-pin; };
                                       # consumed projects by project name,
                                       # selected from `dependencies`
@@ -363,7 +363,8 @@ handed:
   gives the empty set for it, or the empty list of packages. In a
   flake, a directory git does not track is not in the flake source,
   so it registers nothing too.
-- A tree with another layout writes the registrations by hand.
+- A tree with another layout writes the registrations by hand, and
+  passes its packages to `mkRawPackages` (see Packages).
 - `mkLib` checks what each registry function returns. `modules` and
   `configs` return an attribute set keyed by registry key, each an
   attribute set of modules by name. `libOverlays` and `pkgOverlays`
@@ -499,7 +500,7 @@ The composed library holds these names under `caisson-core`:
 | --- | --- |
 | Composition | `mkLib`, `mkExtendedLib`, `coreEntries`, `compose`, `resolve`, `importApply` |
 | Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir`, `mkPackage` |
-| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `mkPackages`, `mkShardedPackages`, `defaultDirs` |
+| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `mkPackages`, `mkShardedPackages`, `mkRawPackages`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Registry names | `namedKeys` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
@@ -723,23 +724,40 @@ uses neither `closure-lib` nor `mkPackage` starts with `{ ... }:`.
   without the closure layer is refused. A package file calls
   `mkPackage` from its closure on another file to declare a
   sub-package.
-- `mkPackages dir` makes one entry for each directory in `dir`, whose
-  `package.nix` is `dir/<attr.path>/package.nix`, in the order of the
-  names: `attrPath` as a list of
-  strings, `package`, which is `mkPackage` of the file, `file`, and
+- `mkRawPackages { "<attr.path>" = <package function>; }` makes one
+  entry per attribute, in the order of the names: `attrPath` as a
+  list of strings, `package`, the function `callPackage` calls, and
   `project`, the `name` the manifest of the library records, or null.
   A name is split on dots, and a segment written in double quotes
   keeps its dots, so `nodePackages."hello.js"` is
   `[ "nodePackages" "hello.js" ]`. A backslash in quotes escapes the
   byte after it. A name with an empty unquoted segment or an open
-  quote is refused when its entry is forced.
+  quote is refused when its entry is forced. A value that is not a
+  function is refused, naming its key, where its package is called.
+- `mkPackages dir` makes one entry for each directory in `dir`, whose
+  `package.nix` is `dir/<attr.path>/package.nix`: it gives each
+  directory name `mkPackage` of its `package.nix` and passes that set
+  to `mkRawPackages`.
 - `mkShardedPackages dir` makes the same entries for each directory
-  `dir/<shard>/<attr.path>`, sharded as nixpkgs' by-name is. The shard is
-  not checked: a package under the wrong shard gets the attribute
+  `dir/<shard>/<attr.path>`, sharded as nixpkgs' by-name is. The shard
+  is not checked: a package under the wrong shard gets the attribute
   path of its directory name all the same.
 - Both readers list the directories at a fixed depth and leave out a
   file beside them. A directory without a `package.nix` fails where
   its package is called.
+
+A tree whose packages are not in a packages directory passes its
+package functions to `mkRawPackages`. Its entries are the same as a
+packages directory gives for the same functions:
+
+```nix
+packages =
+  lib:
+  lib.caisson-core.mkRawPackages {
+    "kdePackages.qtFoo" = lib.caisson-core.mkPackage ./nix/qt-foo.nix;
+    greet = { writeShellScriptBin }: writeShellScriptBin "greet" "echo hello";
+  };
+```
 
 An entry holds no scope and no package set. caisson-core places
 nothing: the layer that builds package sets places the entries.

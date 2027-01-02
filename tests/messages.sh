@@ -560,7 +560,7 @@ refuses "compose of entries that are not a list names compose and entries" \
 refuses "a packages argument that is not a function is refused, with the argument and the reader" \
   "((import ./.).mkLib { dependencies = { }; packages = 3; }).caisson-core.libManifest.packages" \
   "mkLib expects \`packages\` to be a function that takes the bootstrap" \
-  "\`lib: lib.caisson-core.mkPackages ./packages\`, but got" \
+  "\`lib: lib.caisson.mkPackages ./packages\`, but got" \
   "an int."
 
 refuses "a packages function that returns a set is refused, with the argument" \
@@ -572,8 +572,16 @@ refuses "a packages function that returns a set is refused, with the argument" \
 refuses "an item of the packages list that is no package entry is refused, with the argument" \
   "$(dataDirsWith packages '[ { a = 1; } ]')" \
   "mkLib expects each item of the list \`packages\` returns to be a" \
-  "but got" \
-  "a set that is no package entry."
+  "package entry, as \`lib.caisson.mkPackages\` makes them, but got" \
+  "a set that is no package entry. Packages outside a packages directory are registered through" \
+  "\`lib.caisson.mkRawPackages { \"<attr.path>\" = <package function>; }\`."
+
+# A value of mkRawPackages that is not a function: the refusal names
+# its key and says what a package function is.
+refuses "a value of mkRawPackages that is not a function is refused, with its key" \
+  "builtins.map (entry: entry.package) (lib.caisson-core.mkRawPackages { \"tools.greet\" = ./tests/fixtures/packages/package.nix; })" \
+  "caisson-core: mkRawPackages expects the package \`tools.greet\` to be the function" \
+  "but got a path."
 
 # A package file without the closure arg list: the refusal names the
 # file and the closure pattern.
@@ -586,7 +594,7 @@ refuses "a package file without the closure arg list names the file and the patt
 # it and says how an attribute path is written.
 refuses "a package directory whose name is not an attribute path is refused, with the name" \
   "builtins.map (entry: entry.attrPath) (lib.caisson-core.mkPackages ./tests/fixtures/packages-bad-name)" \
-  "caisson-core: the directory of a package is \`a..b\`, which is not an attribute path: it has an empty segment." \
+  "caisson-core: the name of a package is \`a..b\`, which is not an attribute path: it has an empty segment." \
   "segment that holds a dot in double quotes, as in \`nodePackages.\"foo.js\"\`."
 
 if [ "$failures" -ne 0 ]; then

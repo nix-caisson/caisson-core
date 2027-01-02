@@ -2047,7 +2047,7 @@ let
             pkgOverlays = overlaysOf manifest.pkgOverlays;
             inherit (manifest) evalDataDirs sourceDirs;
             packages = builtins.map (entry: {
-              inherit (entry) attrPath file project;
+              inherit (entry) attrPath project;
             }) manifest.packages;
           };
         registered = registries byDirs;
@@ -2073,7 +2073,6 @@ let
         registered.packages == [
           {
             attrPath = [ "hello" ];
-            file = ./fixtures/default-dirs/packages/hello/package.nix;
             project = null;
           }
         ]
@@ -2179,19 +2178,52 @@ let
         ]
         [ "topside" ]
       ]
-      && builtins.map (entry: entry.file) flat == [
-        (flatDir + "/kdePackages.qtTopside/package.nix")
-        (flatDir + ''/nodePackages."foo.js"/package.nix'')
-        (flatDir + "/topside/package.nix")
-      ]
       && builtins.all (entry: entry.project == null && entry._type == "caisson-package") flat
-      && builtins.map (entry: entry.file) sharded == [
-        (shardedDir + "/zz/hello/package.nix")
-        (shardedDir + "/qt/kdePackages.qtTopside/package.nix")
-        (shardedDir + "/to/topside/package.nix")
+      && builtins.map (entry: entry.attrPath) sharded == [
+        [ "hello" ]
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [ "topside" ]
       ]
       && core.mkPackages ./fixtures/packages/absent == [ ]
       && core.mkShardedPackages ./fixtures/packages/absent == [ ];
+
+    # `mkRawPackages` makes one entry per attribute of a set of package
+    # functions, in the order of the keys, each key parsed as an
+    # attribute path. The entries of `mkPackages` are the ones
+    # `mkRawPackages` makes of the functions `mkPackage` makes of the
+    # files: the same fields, and functions that take the same
+    # arguments and return the same value. A value that is not a
+    # function is refused where its package is forced.
+    packagesRawEntriesMatchTheReaders =
+      let
+        flatDir = ./fixtures/packages/flat;
+        fromDir = core.mkPackages flatDir;
+        raw = core.mkRawPackages {
+          topside = core.mkPackage (flatDir + "/topside/package.nix");
+          "kdePackages.qtTopside" = core.mkPackage (flatDir + "/kdePackages.qtTopside/package.nix");
+          "nodePackages.\"foo.js\"" = core.mkPackage (flatDir + ''/nodePackages."foo.js"/package.nix'');
+        };
+        fieldsOf = builtins.map (entry: builtins.removeAttrs entry [ "package" ]);
+        callsOf = builtins.map (entry: {
+          args = builtins.functionArgs entry.package;
+          value = entry.package { hello = "the hello package"; };
+        });
+        bad = core.mkRawPackages {
+          fine = { hello }: hello;
+          broken = ./fixtures/packages/flat/topside/package.nix;
+        };
+      in
+      fieldsOf raw == fieldsOf fromDir
+      && callsOf raw == callsOf fromDir
+      && builtins.map (entry: entry.attrPath) bad == [
+        [ "broken" ]
+        [ "fine" ]
+      ]
+      && throws (builtins.head bad).package
+      && !(throws (builtins.elemAt bad 1).package);
 
     # An attribute path as a directory name writes it: a quoted segment
     # keeps its dot, and a backslash in quotes escapes the byte after
@@ -2200,7 +2232,7 @@ let
     # closing quote is refused.
     packagesAttrPathsParseNixSyntax =
       let
-        attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the directory of a package";
+        attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the name of a package";
       in
       attrPathOf ''a."b\"c".d'' == [
         "a"
@@ -2258,7 +2290,30 @@ let
       ]
       && builtins.all (entry: entry.project == "probe") manifest.packages
       && (manifest.pkgOverlays.probe.overlay { } { }).seen == 3
-      && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
+      && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ]
+      # The entries of `mkRawPackages` record the project too.
+      &&
+        builtins.map (entry: [
+          entry.attrPath
+          entry.project
+        ])
+          (core.mkLib {
+            dependencies = { };
+            name = "probe";
+            packages =
+              lib:
+              lib.caisson-core.mkRawPackages {
+                "tools.greet" = { hello }: hello;
+              };
+          }).caisson-core.libManifest.packages == [
+          [
+            [
+              "tools"
+              "greet"
+            ]
+            "probe"
+          ]
+        ];
 
     # A lib overlay that replaces a constructor in `caisson-core`
     # changes the entries the readers make with it: `mkPackage` the
@@ -2274,7 +2329,7 @@ let
             default = lib.caisson-core.mkLibOverlay (_: {
               overlay = _final: prev: {
                 caisson-core = prev.caisson-core // {
-                  mkPackage = file: { replacedPackage = file; };
+                  mkPackage = file: _args: { replacedPackage = file; };
                   mkModule = class: _file: { replacedModule = class; };
                   mkPkgOverlay = _file: {
                     imports = [ ];
@@ -2293,7 +2348,10 @@ let
         };
         manifest = composed.caisson-core.libManifest;
       in
-      builtins.all (entry: entry.package == { replacedPackage = entry.file; }) manifest.packages
+      builtins.all (
+        entry:
+        builtins.match ".*/package\\.nix" (toString (entry.package { }).replacedPackage) != null
+      ) manifest.packages
       && builtins.length manifest.packages == 6
       && manifest.modules.generic.core == { replacedModule = "generic"; }
       && (manifest.pkgOverlays.default.overlay { } { }).replacedPkgOverlay
