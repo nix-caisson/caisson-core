@@ -446,9 +446,8 @@ by kind and then name. The first level of `eval-data-dirs` and of
 `source-dirs` is the kind, whatever its name, and caisson-core keeps
 no list of kinds.
 
-- `evalDataDirs` holds data that the Nix tree reads during
-  evaluation: the pins that a pin reader reads, SSH keys, JSON that a
-  module imports.
+- `evalDataDirs` holds files that evaluation reads, such as the
+  `flake.lock` of a pin set, SSH keys, and JSON that a module imports.
 - `sourceDirs` holds data that packages build from, such as the
   source of a package, which a derivation takes as `src`.
 - `mkEvalDataDir path` and `mkSourceDir path` each return the path

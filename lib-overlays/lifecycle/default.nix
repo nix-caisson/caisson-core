@@ -3306,8 +3306,8 @@ let
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkEvalDataDir` makes an entry; usually
       # `lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs`: the
-      # data the Nix tree reads, such as the flake.lock a pin reader
-      # reads, each the path itself.
+      # files that evaluation reads, such as the flake.lock of a pin
+      # set, each the path itself.
       evalDataDirs ? null,
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkSourceDir` makes an entry; usually
