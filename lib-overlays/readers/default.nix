@@ -644,8 +644,8 @@ in
 
         Each key is the attribute path of a package, relative to the
         project, as a directory name of `packages/` writes it, as in
-        `kdePackages.qtTopside` or `nodePackages."foo.js"`. Each value is the function that
-        `callPackage` calls, such as
+        `kdePackages.qtTopside` or `nodePackages."foo.js"`. Each value
+        is the function that `callPackage` calls, such as
         `{ stdenv }: stdenv.mkDerivation { … }`. A package file that
         takes the closure becomes that function through
         [`lib.caisson.mkPackage`](lib-caisson.md#lib.caisson.mkPackage).

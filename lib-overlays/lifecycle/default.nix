@@ -3326,8 +3326,8 @@ let
       # `lib: lib.caisson-core.mkPackages ./packages`: the packages
       # this tree registers, each an entry with its attribute path, the
       # function `callPackage` calls, and the project's `name`, as
-      # `caisson-core.mkRawPackages` makes them. The manifest records them as `packages`. Nothing here
-      # places them in a package set.
+      # `caisson-core.mkRawPackages` makes them. The manifest records
+      # them as `packages`. Nothing here places them in a package set.
       packages ? null,
     }@resolvedArgs:
     (

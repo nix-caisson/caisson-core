@@ -156,8 +156,9 @@ let
     The package entries of a set of package functions, one per
     attribute, in the order of the keys. Each key is the attribute path
     of a package as a directory name writes it (`attrPathOf`), and each
-    value is the function `callPackage` calls. An entry holds the attribute
-    path as a list, the function, and the project that registers it.
+    value is the function `callPackage` calls. An entry holds the
+    attribute path as a list, the function, and the project that
+    registers it.
     A value that is not a function is refused, naming its key, where
     the entry's `package` is forced. An entry holds no scope, lookup,
     or package set: the code that places packages in a package set
