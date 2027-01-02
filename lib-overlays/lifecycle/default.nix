@@ -3325,8 +3325,8 @@ let
       # `caisson-core.mkPackages` reads a packages directory; usually
       # `lib: lib.caisson-core.mkPackages ./packages`: the packages
       # this tree registers, each an entry with its attribute path, the
-      # function `callPackage` calls, its package.nix, and the project's
-      # `name`. The manifest records them as `packages`. Nothing here
+      # function `callPackage` calls, and the project's `name`, as
+      # `caisson-core.mkRawPackages` makes them. The manifest records them as `packages`. Nothing here
       # places them in a package set.
       packages ? null,
     }@resolvedArgs:
@@ -4558,26 +4558,27 @@ let
                 else
                   builtins.throw ''
                     mkLib expects each item of the list ${registryArgument "packages"} returns to be a
-                    package entry, as `lib.caisson-core.mkPackages` makes them, but got
+                    package entry, as `lib.caisson.mkPackages` makes them, but got
                     ${
                       if builtins.isAttrs entry then
                         "a set that is no package entry"
                       else
                         "${if builtins.isInt entry then "an" else "a"} ${builtins.typeOf entry}"
-                    }.
+                    }. Packages outside a packages directory are registered through
+                    `lib.caisson.mkRawPackages { "<attr.path>" = <package function>; }`.
                   ''
               ) registered
             else
               builtins.throw ''
                 mkLib expects ${registryArgument "packages"} to return a list of package entries,
-                as `lib.caisson-core.mkPackages` makes them, but it returned
+                as `lib.caisson.mkPackages` makes them, but it returned
                 ${if builtins.isInt registered then "an" else "a"} ${builtins.typeOf registered}.
               ''
           else
             builtins.throw ''
               mkLib expects ${registryArgument "packages"} to be a function that takes the bootstrap
               library and returns package entries, usually
-              `lib: lib.caisson-core.mkPackages ./packages`, but got
+              `lib: lib.caisson.mkPackages ./packages`, but got
               ${if builtins.isInt rawPackages then "an" else "a"} ${builtins.typeOf rawPackages}.
             '';
 
@@ -5893,7 +5894,10 @@ in
         The `mkPackage` in the closure builds a package from another
         file, which a package file can call as a sub-package.
         [`mkPackages`](lib-caisson.md#lib.caisson.mkPackages) applies
-        `mkPackage` to each `package.nix` it finds.
+        `mkPackage` to each `package.nix` it finds, and a project that
+        passes its packages to
+        [`mkRawPackages`](lib-caisson.md#lib.caisson.mkRawPackages)
+        applies it to a package file there.
 
         # Inputs
 

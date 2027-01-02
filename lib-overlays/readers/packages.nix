@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 #
-# Package entries, which the packages readers make of a packages
-# directory. An entry is one package of the project, with its
-# attribute path as a list, the function `callPackage` calls, the
-# `package.nix` it was read from, and the project that registers it.
-# An entry holds nothing about scopes or package sets: an integration
-# that builds package sets places the entries.
+# Package entries, which `mkRawPackages` makes of a set of package
+# functions and the packages readers make of a packages directory. An
+# entry is one package of the project, with its attribute path as a
+# list, the function `callPackage` calls, and the project that
+# registers it. An entry holds nothing about scopes or package sets:
+# an integration that builds package sets places the entries.
 #
 # The readers list the directories at a fixed depth and build the
 # path of the package.nix in each, so a directory without one fails
@@ -152,35 +152,31 @@ let
     );
 
   /**
-    The package entries of a set of package files, one per attribute, in
-    the order of the keys. Each key is the attribute path of a package
-    written in Nix syntax (`attrPathOf`), and each value is its
-    `package.nix`. An entry holds the attribute path as a list, the
-    function `callPackage` calls, which `mkPackage` makes of the file,
-    the file, and the project that registers it. An entry holds no
-    scope, lookup, or package set: the code that places packages in a
-    package set takes the entries as they are.
+    The package entries of a set of package functions, one per
+    attribute, in the order of the keys. Each key is the attribute path
+    of a package written in Nix syntax (`attrPathOf`), and each value
+    is the function `callPackage` calls. An entry holds the attribute
+    path as a list, the function, and the project that registers it.
+    A value that is not a function is refused, naming its key, where
+    the entry's `package` is forced. An entry holds no scope, lookup,
+    or package set: the code that places packages in a package set
+    takes the entries as they are.
 
     # Inputs
-
-    `mkPackage`
-
-    : The package constructor of the library the packages belong to,
-      which applies the closure to a package file.
 
     `project`
 
     : The name of the project that registers the packages, or null.
 
-    `files`
+    `functions`
 
-    : An attribute set from attribute path to `package.nix`.
+    : An attribute set from attribute path to the function
+      `callPackage` calls.
 
     # Type
 
     ```
     entriesOf ::
-      (Path -> AttrSet -> Any) ->
       String | Null ->
       AttrSet ->
       [
@@ -188,7 +184,6 @@ let
           _type :: String,
           attrPath :: [ String ],
           package :: AttrSet -> Any,
-          file :: Path,
           project :: String | Null,
         }
       ]
@@ -197,29 +192,43 @@ let
     # Examples
 
     ```nix
-    entriesOf lib.caisson-core.mkPackage "topside" {
-      "kdePackages.qtTopside" = ./packages/kdePackages.qtTopside/package.nix;
+    entriesOf "topside" {
+      "kdePackages.qtTopside" = { stdenv }: stdenv.mkDerivation { … };
     }
     => [
       {
         _type = "caisson-package";
         attrPath = [ "kdePackages" "qtTopside" ];
-        package = <the function package.nix returns>;
-        file = ./packages/kdePackages.qtTopside/package.nix;
+        package = { stdenv }: stdenv.mkDerivation { … };
         project = "topside";
       }
     ]
     ```
   */
   entriesOf =
-    mkPackage: project: files:
-    builtins.map (key: {
-      _type = "caisson-package";
-      attrPath = attrPathOf "the directory of a package" key;
-      package = mkPackage files.${key};
-      file = files.${key};
-      inherit project;
-    }) (builtins.attrNames files);
+    project: functions:
+    builtins.map (
+      key:
+      let
+        function = functions.${key};
+      in
+      {
+        _type = "caisson-package";
+        attrPath = attrPathOf "the name of a package" key;
+        package =
+          if builtins.isFunction function then
+            function
+          else
+            builtins.throw ''
+              caisson-core: mkRawPackages expects the package `${key}` to be the function
+              `callPackage` calls, such as `{ stdenv }: stdenv.mkDerivation { … }` or what
+              `lib.caisson.mkPackage ./package.nix` returns, but got ${
+                if builtins.isInt function then "an" else "a"
+              } ${builtins.typeOf function}.
+            '';
+        inherit project;
+      }
+    ) (builtins.attrNames functions);
 
 in
 {
