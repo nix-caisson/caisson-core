@@ -59,9 +59,9 @@ let
           segment that holds a dot in double quotes, as in `nodePackages."foo.js"`.
         '';
       # The state after each byte: the segments so far, the segment
-      # being read, whether it is quoted, whether the byte before was a
+      # being parsed, whether it is quoted, whether the byte before was a
       # backslash in quotes, and whether the segment is complete (its
-      # closing quote read).
+      # closing quote parsed).
       step =
         state: i:
         let
@@ -158,7 +158,8 @@ let
     `package.nix`. An entry holds the attribute path as a list, the
     function `callPackage` calls, which `mkPackage` makes of the file,
     the file, and the project that registers it. An entry holds no
-    scope, lookup or package set; whatever places packages reads it.
+    scope, lookup, or package set: the code that places packages in a
+    package set takes the entries as they are.
 
     # Inputs
 

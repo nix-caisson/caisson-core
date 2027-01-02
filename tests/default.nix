@@ -2155,7 +2155,7 @@ let
       && manifest.root.path == ./fixtures/default-dirs;
 
     # `mkPackages` reads a packages directory into one entry per
-    # directory, in the order of the names, with the name read as an
+    # directory, in the order of the names, with the name parsed as an
     # attribute path in Nix syntax, a quoted segment keeping its dot,
     # and leaves out a file beside them. `mkShardedPackages` reads the
     # directories one level down. A directory that does not exist
@@ -2197,7 +2197,7 @@ let
     # and a backslash in quotes escapes the byte after it. An empty
     # segment, a quote left open, or text after a closing quote is
     # refused.
-    packagesAttrPathsReadNixSyntax =
+    packagesAttrPathsParseNixSyntax =
       let
         attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the directory of a package";
       in
@@ -2226,7 +2226,7 @@ let
           dependencies = { };
           name = "probe";
           packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat;
-          # The function of a registry argument reads the entries from
+          # The function of a registry argument takes the entries from
           # the lib it receives.
           pkgOverlays = lib: {
             probe = lib.caisson-core.mkPkgOverlay (_: {
@@ -2255,7 +2255,7 @@ let
 
     # A package file takes the closure as its first argument list and
     # returns the function `callPackage` calls. `closure-lib` is the
-    # library of the project, bound when the file is read, so it is no
+    # library of the project, bound when the file is imported, so it is no
     # argument of that function, and `mkPackage` in the closure makes a
     # sub-package. A file without the closure layer is refused.
     lifecyclePackagesTakeTheClosure =
