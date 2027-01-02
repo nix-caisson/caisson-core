@@ -189,6 +189,17 @@ refuses "a name a lib overlay given to mkExtendedLib imports is refused, with th
   "lib.caisson-core.mkExtendedLib [ { key = \"k\"; overlay = _: _: { }; imports = [ \"absent\" ]; } ]" \
   "caisson-core: the lib overlay \`k\` imports \`absent\`, and this composition has no registry"
 
+# An import that is not a lib overlay is refused with its importer and
+# its key, or as an entry when it has no key.
+refuses "a keyed import that is not a lib overlay is refused, with the importer and the import" \
+  "((import ./.).mkLib { dependencies = { }; libOverlays = _: { a = { key = \"a\"; overlay = _: _: { }; imports = [ { key = \"b\"; } ]; }; }; extraLibOverlayImports = _: [ \"a\" ]; }).caisson-core.libManifest.libOverlays" \
+  "caisson-core: the lib overlay \`a\` imports \`b\`, which is not a lib overlay: it is an attribute set without \`overlay\`." \
+  "A lib overlay is an \`{ imports ? [ ], overlay }\` attribute set, such as \`mkLibOverlay\` returns."
+
+refuses "an import that is not an attribute set is refused, with the importer and what it is" \
+  "lib.caisson-core.mkExtendedLib [ { key = \"k\"; overlay = _: _: { }; imports = [ 3 ]; } ]" \
+  "caisson-core: the lib overlay \`k\` imports an entry that is not a lib overlay: it is an integer (3)."
+
 refuses "a kind of eval data directories a project contributes as a path is refused, with the project, the registry, and the kind" \
   "((import ./.).mkLib { dependencies = { }; projects = _: { dep.evalDataDirs.ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }; }).caisson-core.libManifest.evalDataDirs" \
   "mkLib: the project \`dep\` contributes the kind \`ssh-keys\` of" \
