@@ -216,6 +216,31 @@ let
   # `mkLib` applies the result as the library; `pkgOverlaysFor` takes
   # the order and the entries from the same walk and applies nothing.
 
+  # What a misshapen value is, as the refusals of a selection and of the
+  # registries name it.
+  describeDataDir =
+    value:
+    if builtins.isString value && builtins.hasContext value then
+      "a string with store-path context"
+    else if builtins.isString value then
+      "a string without context (${builtins.toJSON value})"
+    else if builtins.isPath value then
+      "a path"
+    else if builtins.isFunction value then
+      "a function"
+    else if builtins.isAttrs value then
+      "an attribute set"
+    else if builtins.isList value then
+      "a list"
+    else if builtins.isInt value then
+      "an integer (${builtins.toJSON value})"
+    else if builtins.isFloat value then
+      "a float (${builtins.toJSON value})"
+    else if builtins.isBool value then
+      "a Boolean (${builtins.toJSON value})"
+    else
+      "null";
+
   # Compose registered overlays into a library. The seed is the empty
   # attribute set: nothing is composed over, and everything a library
   # holds arrives as an entry. A keyed overlay keeps its key, so
@@ -259,9 +284,14 @@ let
           ))
         else if !(builtins.isAttrs raw && raw ? overlay) then
           builtins.throw ''
-            Library overlays are `{ imports, overlay }` attrsets (build them
-            with mkLibOverlay, or use another flake's exported overlays), but
-            composition encountered ${if builtins.isInt raw then "an" else "a"} ${builtins.typeOf raw}.
+            caisson-core: ${naming} ${
+              if builtins.isAttrs raw && builtins.isString (raw.key or null) then
+                "`${raw.key}`, which"
+              else
+                "an entry that"
+            } is not a lib overlay: it is ${
+              if builtins.isAttrs raw then "an attribute set without `overlay`" else describeDataDir raw
+            }. A lib overlay is an `{ imports ? [ ], overlay }` attribute set, such as `mkLibOverlay` returns.
           ''
         else if isKeyed raw && registry ? ${raw.key} then
           registry.${raw.key}
@@ -289,7 +319,12 @@ let
         raw:
         let
           overlay = resolved "the selection names" raw;
-          imports = builtins.map (resolved "a selected lib overlay imports") (overlay.imports or [ ]);
+          imports = builtins.map (resolved (
+            if isKeyed overlay then
+              "the lib overlay `${overlay.key}` imports"
+            else
+              "a selected lib overlay imports"
+          )) (overlay.imports or [ ]);
         in
         if isKeyed overlay then
           # `intersectAttrs` keeps the overlay value itself, so `compose`
@@ -4349,30 +4384,6 @@ let
               ${if builtins.isInt rawModules then "an" else "a"} ${builtins.typeOf rawModules}. Take the argument and ignore it
               (`_lib: { ... }`) if you do not need it.
             '';
-        # A value given where a data directory registry holds a kind or
-        # an entry, as the messages name it.
-        describeDataDir =
-          value:
-          if builtins.isString value && builtins.hasContext value then
-            "a string with store-path context"
-          else if builtins.isString value then
-            "a string without context (${builtins.toJSON value})"
-          else if builtins.isPath value then
-            "a path"
-          else if builtins.isFunction value then
-            "a function"
-          else if builtins.isAttrs value then
-            "an attribute set"
-          else if builtins.isList value then
-            "a list"
-          else if builtins.isInt value then
-            "an integer (${builtins.toJSON value})"
-          else if builtins.isFloat value then
-            "a float (${builtins.toJSON value})"
-          else if builtins.isBool value then
-            "a Boolean (${builtins.toJSON value})"
-          else
-            "null";
 
         # The data directory registrations of the argument `argument`,
         # checked to be a function of the bootstrap lib, which carries

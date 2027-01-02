@@ -7231,6 +7231,23 @@ let
       }).stubIncrement
         1 == 2;
 
+    # An import of a selected lib overlay that is not a lib overlay is
+    # refused where the selection is composed. tests/messages.sh checks
+    # the message.
+    lifecycleImportThatIsNoLibOverlayIsRefused = throws (
+      core.mkLib {
+        dependencies = { };
+        libOverlays = _: {
+          a = {
+            key = "a";
+            overlay = _: _: { };
+            imports = [ { key = "b"; } ];
+          };
+        };
+        extraLibOverlayImports = _: [ "a" ];
+      }
+    ).caisson-core.libManifest.libOverlays;
+
   };
 
   failures = builtins.filter (n: results.${n} != true) (builtins.attrNames results);
