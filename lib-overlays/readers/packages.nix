@@ -17,12 +17,13 @@
 let
 
   /**
-    The segments of an attribute path written in Nix syntax, as a list
-    of strings. Segments are separated by dots. A segment that holds a
-    dot, or any other byte an identifier may not hold, is written in
-    double quotes, and a backslash in a quoted segment escapes the byte
-    after it. An empty path, an empty unquoted segment, or an
-    unterminated quote is refused, naming `what`.
+    The segments of an attribute path written as a directory name, as
+    a list of strings. Segments are separated by dots. A segment that
+    holds a dot is written in double quotes, and a backslash in a
+    quoted segment escapes the byte after it. An unquoted segment
+    takes any other byte but a double quote as it is. An empty path,
+    an empty unquoted segment, or an unterminated quote is refused,
+    naming `what`.
 
     # Inputs
 
@@ -154,8 +155,8 @@ let
   /**
     The package entries of a set of package functions, one per
     attribute, in the order of the keys. Each key is the attribute path
-    of a package written in Nix syntax (`attrPathOf`), and each value
-    is the function `callPackage` calls. An entry holds the attribute
+    of a package as a directory name writes it (`attrPathOf`), and each
+    value is the function `callPackage` calls. An entry holds the attribute
     path as a list, the function, and the project that registers it.
     A value that is not a function is refused, naming its key, where
     the entry's `package` is forced. An entry holds no scope, lookup,

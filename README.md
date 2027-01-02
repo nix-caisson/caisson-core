@@ -682,7 +682,8 @@ them. The layer that builds package sets applies both.
 `packages` registers the tree's packages: a function that takes the
 bootstrap library and returns a list of package entries. The entries
 usually come from a directory with one directory per package, named
-after its attribute path in Nix syntax, that holds its `package.nix`:
+after its attribute path, segments separated by dots, that holds its
+`package.nix`:
 
 ```nix
 # packages/hello/package.nix

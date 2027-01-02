@@ -561,9 +561,10 @@ in
         `<dir>/<attr.path>/package.nix`.
 
         Each directory name is the attribute path of its package,
-        relative to the project, written in Nix syntax. Segments are
-        separated by dots, and a segment that contains a dot is written
-        in double quotes, as in `nodePackages."foo.js"`. The reader
+        relative to the project. Segments are separated by dots, and a
+        segment that contains a dot is written in double quotes, as in
+        `nodePackages."foo.js"`. An unquoted segment takes any other
+        byte but a double quote as it is, as in `1password`. The reader
         gives each directory name the function
         [`lib.caisson.mkPackage`](lib-caisson.md#lib.caisson.mkPackage)
         makes of its `package.nix`, and passes that set to
@@ -642,9 +643,8 @@ in
         build such a set from a directory and pass it here.
 
         Each key is the attribute path of a package, relative to the
-        project, written in Nix syntax as a directory name of
-        `packages/` is, as in `kdePackages.qtTopside` or
-        `nodePackages."foo.js"`. Each value is the function that
+        project, as a directory name of `packages/` writes it, as in
+        `kdePackages.qtTopside` or `nodePackages."foo.js"`. Each value is the function that
         `callPackage` calls, such as
         `{ stdenv }: stdenv.mkDerivation { … }`. A package file that
         takes the closure becomes that function through
