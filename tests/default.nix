@@ -2156,7 +2156,7 @@ let
 
     # `mkPackages` reads a packages directory into one entry per
     # directory, in the order of the names, with the name parsed as an
-    # attribute path in Nix syntax, a quoted segment keeping its dot,
+    # attribute path, a quoted segment keeping its dot,
     # and leaves out a file beside them. `mkShardedPackages` reads the
     # directories one level down. A directory that does not exist
     # holds no packages. The entries of a library without a project
@@ -2193,10 +2193,11 @@ let
       && core.mkPackages ./fixtures/packages/absent == [ ]
       && core.mkShardedPackages ./fixtures/packages/absent == [ ];
 
-    # An attribute path in Nix syntax: a quoted segment keeps its dot,
-    # and a backslash in quotes escapes the byte after it. An empty
-    # segment, a quote left open, or text after a closing quote is
-    # refused.
+    # An attribute path as a directory name writes it: a quoted segment
+    # keeps its dot, and a backslash in quotes escapes the byte after
+    # it. An unquoted segment takes any byte but a dot or a double
+    # quote. An empty segment, a quote left open, or text after a
+    # closing quote is refused.
     packagesAttrPathsParseNixSyntax =
       let
         attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the directory of a package";
@@ -2206,6 +2207,12 @@ let
         "b\"c"
         "d"
       ]
+      && attrPathOf "1password" == [ "1password" ]
+      &&
+        attrPathOf "x.gtk+" == [
+          "x"
+          "gtk+"
+        ]
       && throws (attrPathOf "a..b")
       && throws (attrPathOf ''a."b'')
       && throws (attrPathOf ''"a"b'')
@@ -2252,6 +2259,45 @@ let
       && builtins.all (entry: entry.project == "probe") manifest.packages
       && (manifest.pkgOverlays.probe.overlay { } { }).seen == 3
       && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
+
+    # A lib overlay that replaces a constructor in `caisson-core`
+    # changes the entries the readers make with it: `mkPackage` the
+    # package entries of `mkPackages` and `mkShardedPackages`,
+    # `mkModule` the modules of `mkModules`, and `mkPkgOverlay` the
+    # package overlays of `mkPkgOverlays`.
+    lifecycleReadersCallTheReplacedConstructors =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe";
+          libOverlays = lib: {
+            default = lib.caisson-core.mkLibOverlay (_: {
+              overlay = _final: prev: {
+                caisson-core = prev.caisson-core // {
+                  mkPackage = file: { replacedPackage = file; };
+                  mkModule = class: _file: { replacedModule = class; };
+                  mkPkgOverlay = _file: {
+                    imports = [ ];
+                    overlay = _: _: { replacedPkgOverlay = true; };
+                  };
+                };
+              };
+            });
+          };
+          packages =
+            lib:
+            lib.caisson-core.mkPackages ./fixtures/packages/flat
+            ++ lib.caisson-core.mkShardedPackages ./fixtures/packages/sharded;
+          modules = lib: lib.caisson-core.mkModules ./fixtures/modules-dir;
+          pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./fixtures/pkg-overlays-dir;
+        };
+        manifest = composed.caisson-core.libManifest;
+      in
+      builtins.all (entry: entry.package == { replacedPackage = entry.file; }) manifest.packages
+      && builtins.length manifest.packages == 6
+      && manifest.modules.generic.core == { replacedModule = "generic"; }
+      && (manifest.pkgOverlays.default.overlay { } { }).replacedPkgOverlay
+      && (manifest.pkgOverlays.extra.overlay { } { }).replacedPkgOverlay;
 
     # A package file takes the closure as its first argument list and
     # returns the function `callPackage` calls. `closure-lib` is the

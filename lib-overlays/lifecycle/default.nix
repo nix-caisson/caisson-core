@@ -370,7 +370,7 @@ let
   # fails this way.
   applyToClosure =
     {
-      # "module", "lib overlay" or "package overlay".
+      # "module", "lib overlay", "package overlay", or "package".
       kind,
       # The closure attrset as a pattern, for the message.
       pattern,
@@ -4226,9 +4226,9 @@ let
         # The project each contributed entry of such a registry came
         # from, keyed like the registry (`<group>.<project>/<name>`). A
         # module value is a function, a path or an attrset, and a data
-        # directory is a path or, for a source directory, a store path
-        # string with context, so neither can hold the origin as a field
-        # the way an overlay entry holds `project`, and wrapping a module
+        # directory is a path, or a string with context where the
+        # registry is written by hand, so neither can hold the origin as
+        # a field the way an overlay entry holds `project`, and wrapping a module
         # would change the module the registry and the exports hand out
         # (its key, its definition locations, what `disabledModules`
         # names); the origin sits beside the registry instead.
@@ -4428,8 +4428,8 @@ let
           name: if builtins.match "[A-Za-z_][A-Za-z0-9_'-]*" name != null then name else builtins.toJSON name;
 
         # A data directory registry with each entry checked when it is
-        # forced: a path, or a string with store-path context, which is
-        # what the entry constructors return. A string without context
+        # forced: a path, which the entry constructors return, or a
+        # string with store-path context. A string without context
         # may name a store path that is not in the store, or a file
         # outside it, and anything else is no directory. `projects` holds
         # the project of each entry, keyed like the registry, null for a
@@ -4451,15 +4451,15 @@ let
                 builtins.throw ''
                   mkLib: the project `${project}` contributes the entry `${entryName}` of the kind
                   `${kind}` of `${argument}`, and it is ${describeDataDir entry}. Each entry of
-                  `${argument}` is a path, or a string with store-path context such as
-                  `lib.caisson-core.${constructor}` returns, such as
+                  `${argument}` is a path, such as `lib.caisson-core.${constructor}` returns, or a string
+                  with store-path context. Make the entry with the constructor, such as
                   `${argument}.${nixName kind}.${nixName entryName} = lib.caisson-core.${constructor} ./dir;`
                   in the project `${project}`.
                 ''
               else
                 builtins.throw ''
-                  mkLib expects each entry of ${registryArgument argument} to be a path, or a string
-                  with store-path context such as `lib.caisson-core.${constructor}` returns, but
+                  mkLib expects each entry of ${registryArgument argument} to be a path, such as
+                  `lib.caisson-core.${constructor}` returns, or a string with store-path context, but
                   `${nixName kind}.${nixName name}` is ${describeDataDir entry}. Make the entry
                   with the entry constructor of `${argument}`:
                   `${nixName kind}.${nixName name} = lib.caisson-core.${constructor} ./dir;`.
@@ -5015,20 +5015,20 @@ let
         # over the composition of its author, the lib whose manifest
         # holds the registry of that author, and for the registrations
         # made at those stages that is the full lib, not the lib the
-        # registry function receives. So `mkModule` there, and every
-        # class-bound `mkModule` made from it, closes over the full lib,
-        # as the helpers handed to `libOverlays` and `pkgOverlays` do.
+        # registry function receives. So `mkModule`, `mkPkgOverlay`,
+        # and `mkPackage` there are those the full lib holds, as the
+        # helpers handed to `libOverlays` and `pkgOverlays` are: a lib
+        # overlay that replaces one of them in `caisson-core` changes
+        # every entry the readers and the registry functions make with
+        # it. `mkLibOverlay` is bound before the full lib exists, since
+        # the registered lib overlays are what that lib is built from.
         registrationConstructors = {
-          mkModule = mkModuleForComposition {
-            inherit finalLib;
-          };
+          inherit (finalLib.caisson-core)
+            mkModule
+            mkPkgOverlay
+            mkPackage
+            ;
           mkLibOverlay = mkLibOverlayHere;
-          mkPkgOverlay = mkPkgOverlayFor {
-            inherit finalLib;
-          };
-          mkPackage = mkPackageFor {
-            inherit finalLib;
-          };
         };
 
         # A stage's manifest enters its lib through composition, as a

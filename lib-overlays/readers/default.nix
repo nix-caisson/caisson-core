@@ -557,9 +557,10 @@ in
         `<dir>/<attr.path>/package.nix`.
 
         Each directory name is the attribute path of its package,
-        relative to the project, written in Nix syntax. Segments are
-        separated by dots, and a segment that contains a dot is written
-        in double quotes, as in `nodePackages."foo.js"`. An entry holds
+        relative to the project. Segments are separated by dots, and a
+        segment that contains a dot is written in double quotes, as in
+        `nodePackages."foo.js"`. An unquoted segment takes any other
+        byte but a double quote as it is, as in `1password`. An entry holds
         the attribute path as a list, the function that `callPackage`
         calls, the `package.nix` file, and the name of the project that
         the library's manifest records, or null. The function is

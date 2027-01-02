@@ -681,7 +681,8 @@ them. The layer that builds package sets applies both.
 `packages` registers the tree's packages: a function that takes the
 bootstrap library and returns a list of package entries. The entries
 usually come from a directory with one directory per package, named
-after its attribute path in Nix syntax, that holds its `package.nix`:
+after its attribute path, segments separated by dots, that holds its
+`package.nix`:
 
 ```nix
 # packages/hello/package.nix
@@ -722,8 +723,9 @@ uses neither `closure-lib` nor `mkPackage` starts with `{ ... }:`.
   without the closure layer is refused. A package file calls
   `mkPackage` from its closure on another file to declare a
   sub-package.
-- `mkPackages dir` reads `dir/<attr.path>/package.nix` into one entry
-  per directory, in the order of the names: `attrPath` as a list of
+- `mkPackages dir` makes one entry for each directory in `dir`, whose
+  `package.nix` is `dir/<attr.path>/package.nix`, in the order of the
+  names: `attrPath` as a list of
   strings, `package`, which is `mkPackage` of the file, `file`, and
   `project`, the `name` the manifest of the library records, or null.
   A name is split on dots, and a segment written in double quotes
@@ -731,8 +733,8 @@ uses neither `closure-lib` nor `mkPackage` starts with `{ ... }:`.
   `[ "nodePackages" "hello.js" ]`. A backslash in quotes escapes the
   byte after it. A name with an empty unquoted segment or an open
   quote is refused when its entry is forced.
-- `mkShardedPackages dir` reads `dir/<shard>/<attr.path>/package.nix`,
-  sharded as nixpkgs' by-name is, into the same entries. The shard is
+- `mkShardedPackages dir` makes the same entries for each directory
+  `dir/<shard>/<attr.path>`, sharded as nixpkgs' by-name is. The shard is
   not checked: a package under the wrong shard gets the attribute
   path of its directory name all the same.
 - Both readers list the directories at a fixed depth and leave out a
