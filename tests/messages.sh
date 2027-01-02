@@ -101,15 +101,15 @@ dataDirsWith() {
 
 refuses "an eval data directory given as a number is refused, with its key and constructor" \
   "$(dataDirsWith evalDataDirs '{ ssh-keys.admins = 3; }')" \
-  "mkLib expects each entry of \`evalDataDirs\` to be a path, or a string" \
-  "with store-path context such as \`lib.caisson-core.mkEvalDataDir\` returns, but" \
+  "mkLib expects each entry of \`evalDataDirs\` to be a path, such as" \
+  "\`lib.caisson-core.mkEvalDataDir\` returns, or a string with store-path context, but" \
   "\`ssh-keys.admins\` is an integer (3)." \
   "\`ssh-keys.admins = lib.caisson-core.mkEvalDataDir ./dir;\`."
 
 refuses "a source directory given as a string without context is refused, with its key and constructor" \
   "$(dataDirsWith sourceDirs '{ crates.app = "/src/app"; }')" \
-  "mkLib expects each entry of \`sourceDirs\` to be a path, or a string" \
-  "with store-path context such as \`lib.caisson-core.mkSourceDir\` returns, but" \
+  "mkLib expects each entry of \`sourceDirs\` to be a path, such as" \
+  "\`lib.caisson-core.mkSourceDir\` returns, or a string with store-path context, but" \
   "\`crates.app\` is a string without context (\"/src/app\")." \
   "\`crates.app = lib.caisson-core.mkSourceDir ./dir;\`."
 
@@ -120,7 +120,7 @@ refuses "an eval data directory whose name is no identifier is quoted in its key
 
 refuses "an eval data directory from conventions given as a string without context names conventions" \
   "((import ./.).mkLib { dependencies = { }; root = { outPath = ./.; path = ./.; }; conventions = _: { evalDataDirs = _: { keys.admins = \"notapath\"; }; }; }).caisson-core.libManifest.evalDataDirs" \
-  "mkLib expects each entry of the \`evalDataDirs\` field that \`conventions\` returns to be a path, or a string" \
+  "mkLib expects each entry of the \`evalDataDirs\` field that \`conventions\` returns to be a path, such as" \
   "\`keys.admins\` is a string without context (\"notapath\")."
 
 refuses "a kind of eval data directories given as a path is refused, with its name and constructor" \
@@ -199,7 +199,8 @@ refuses "an eval data directory a project contributes as a string without contex
   "((import ./.).mkLib { dependencies = { }; projects = _: { other.evalDataDirs.keys.admins = \"notapath\"; }; }).caisson-core.libManifest.evalDataDirs" \
   "mkLib: the project \`other\` contributes the entry \`admins\` of the kind" \
   "\`keys\` of \`evalDataDirs\`, and it is a string without context (\"notapath\"). Each entry of" \
-  "\`lib.caisson-core.mkEvalDataDir\` returns, such as" \
+  "\`evalDataDirs\` is a path, such as \`lib.caisson-core.mkEvalDataDir\` returns, or a string" \
+  "with store-path context. Make the entry with the constructor, such as" \
   "\`evalDataDirs.keys.admins = lib.caisson-core.mkEvalDataDir ./dir;\`" \
   "in the project \`other\`."
 
