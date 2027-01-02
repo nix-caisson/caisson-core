@@ -548,6 +548,12 @@ refuses "a leaf of argsNeeded that is not an arg is refused with its path, even 
   "let core = lib.caisson-core; entry = core.deferChild { name = \"d\"; parent = core.libManifest; } (core.mkDeferredConfiguration { type = \"probe\"; configuration = { name, parent, args }: { _type = \"caisson-manifest\"; argsNeeded.api.token = \"the API token\"; seen = args; }; }); in (entry.finalize { args.api.token = \"given\"; argsSource = _: \"probe\"; }).seen.api.token" \
   "error: caisson-deferred: \`argsNeeded\` holds a string at api.token, where a leaf is an arg that \`mkArg\` makes."
 
+# `entries` that is not a list: the refusal names `compose` and
+# `entries`, as the refusals of an entry and of its `imports` do.
+refuses "compose of entries that are not a list names compose and entries" \
+  "(lib.caisson-core.compose { entries = { }; }).lib" \
+  "error: caisson-core: compose takes \`entries\`, a list of entries { key ? null, imports ? [ ], overlay }, but got a set"
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1

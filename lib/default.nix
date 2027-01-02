@@ -403,7 +403,11 @@ let
   compose =
     { entries }:
     let
-      walked = walk entries;
+      walked =
+        if builtins.isList entries then
+          walk entries
+        else
+          builtins.throw "caisson-core: compose takes `entries`, a list of entries { key ? null, imports ? [ ], overlay }, but got a ${builtins.typeOf entries}";
       keyedEntries = builtins.map (k: walked.winners.${k}) walked.order;
       composition =
         tail:

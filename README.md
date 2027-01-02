@@ -689,7 +689,8 @@ The manifest describes the composition and is recorded at
 | `name` | the project name as declared on `mkLib`; absent when none is declared |
 | `dependencies` | the tree's dependencies. The pin files a directory reader read are stated relative to the root when the directory lies inside `root.path` or `root.outPath`, and `pin.dir` is kept otherwise. Each dependency with a `pin` carries `upgrade`, its default updater (see Dependencies and the root) |
 | `root` | the tree being built; null for a library that no project tree is built from, such as one composed inside a test or a check |
-| `defaultEcosystemSrc`, `systems` | as declared on `mkLib` |
+| `defaultEcosystemSrc` | what the `defaultEcosystemSrc` function of `mkLib` returned for the dependencies |
+| `systems` | as declared on `mkLib` |
 | `defaultEcosystemSrcNames` | for each ecosystem `defaultEcosystemSrc` returns a source for, the name `dependencies` holds that source under, or `null` when the selection builds the value in another way (`selectedSourceName`) |
 | `projects` | what the `projects` function returned |
 | `libOverlays`, `modules`, `pkgOverlays`, `evalDataDirs`, `sourceDirs` | the registered dictionaries, with project entries prefixed and local entries winning |
