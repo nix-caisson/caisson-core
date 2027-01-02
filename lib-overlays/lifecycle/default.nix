@@ -565,6 +565,62 @@ let
     in
     mkPkgOverlay;
 
+  # Build a composition-bound mkPackage, the package constructor: a
+  # package file takes the closure attrset
+  # `{ closure-lib, mkPackage, ... }:` as its first arg list, as a
+  # module or package overlay file does, and returns the function that
+  # `callPackage` calls. `closure-lib` is bound when the file is
+  # imported, so it is no argument of `callPackage` and `.override`
+  # cannot replace it. `mkPackage` in the closure makes a package of
+  # another file, which a package file calls as a sub-package.
+  mkPackageFor =
+    {
+      # The composed fixpoint, bound lazily.
+      finalLib,
+    }:
+    let
+      mkPackage =
+        freeformPackage:
+        let
+          requiresImport = (builtins.isPath freeformPackage) || (builtins.isString freeformPackage);
+          provenance =
+            if requiresImport then
+              "In package imported from `${builtins.toString freeformPackage}`.\n"
+            else
+              "";
+          reified = if requiresImport then builtins.import freeformPackage else freeformPackage;
+          applied =
+            if builtins.isFunction reified then
+              applyToClosure {
+                kind = "package";
+                pattern = "{ closure-lib, mkPackage, ... }";
+                inherit provenance;
+                returns = "the function `callPackage` calls";
+                closure = {
+                  closure-lib = finalLib;
+                  inherit mkPackage;
+                };
+              } reified
+            else
+              builtins.throw ''
+                ${provenance}mkPackage expects a function taking the closure attrset
+                (`{ closure-lib, mkPackage, ... }:`) as its first arg list, but got
+                ${if builtins.isInt reified then "an" else "a"} ${builtins.typeOf reified}.
+              '';
+        in
+        if builtins.isFunction applied then
+          applied
+        else
+          builtins.throw ''
+            ${provenance}After the closure arg list, a package is the function `callPackage`
+            calls, such as `{ stdenv, fetchurl }: stdenv.mkDerivation { … }`. Got
+            ${if builtins.isInt applied then "an" else "a"} ${builtins.typeOf applied} instead. A package file starts with the closure
+            arg list: `{ closure-lib, ... }: { stdenv, fetchurl }: …`, or `{ ... }:` where
+            it uses neither `closure-lib` nor `mkPackage`.
+          '';
+    in
+    mkPackage;
+
   # The selection is walked by `compose`, as a lib overlay selection
   # is, and taken from its `meta`, so that nothing is applied.
   /**
@@ -3192,7 +3248,7 @@ let
       root ? null,
       # A function of the root's `path` that returns registry arguments
       # by name (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
-      # `evalDataDirs`, `sourceDirs`, `pkgSets`), such as
+      # `evalDataDirs`, `sourceDirs`, `pkgSets`, `packages`), such as
       # `caisson-core.defaultDirs`. Each of those arguments that the
       # call leaves out or passes as null takes the field of the same
       # name, and a field the result lacks gives no registration. A
@@ -3250,14 +3306,14 @@ let
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkEvalDataDir` makes an entry; usually
       # `lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs`: the
-      # directories that evaluation reads, such as the flake.lock a pin
-      # reader reads, each the path itself, not a store copy.
+      # files that evaluation reads, such as the flake.lock of a pin
+      # set, each the path itself.
       evalDataDirs ? null,
       # `lib: { <kind>.<name> = path; }`, given the bootstrap lib, whose
       # `caisson-core.mkSourceDir` makes an entry; usually
-      # `lib: lib.caisson-core.mkSourceDirs ./source-dirs`: the
-      # directories that end up in the store, such as the source of a
-      # package, each copied to a separate store path.
+      # `lib: lib.caisson-core.mkSourceDirs ./source-dirs`: the data
+      # packages build from, such as the source of a package, each the
+      # path itself.
       sourceDirs ? null,
       # `lib: { <name> = <package config evaluation>; }`, given the
       # registered lib: the package configs this tree declares, by config
@@ -3265,6 +3321,14 @@ let
       # Nothing here interprets them; they are recorded in the full
       # manifest's `pkgSets`.
       pkgSets ? null,
+      # `lib: [ <package entry> ]`, given the bootstrap lib, whose
+      # `caisson-core.mkPackages` reads a packages directory; usually
+      # `lib: lib.caisson-core.mkPackages ./packages`: the packages
+      # this tree registers, each an entry with its attribute path, the
+      # function `callPackage` calls, its package.nix, and the project's
+      # `name`. The manifest records them as `packages`. Nothing here
+      # places them in a package set.
+      packages ? null,
     }@resolvedArgs:
     (
       let
@@ -3707,6 +3771,7 @@ let
         rawPkgSets = conventional "pkgSets" (_lib: { });
         rawEvalDataDirs = conventional "evalDataDirs" (_lib: { });
         rawSourceDirs = conventional "sourceDirs" (_lib: { });
+        rawPackages = conventional "packages" (_lib: [ ]);
         rawLibOverlayImports = given "libOverlayImports" (
           lib: builtins.map (name: lib.caisson-core.libManifest.libOverlays.${name}) defaultNames
         );
@@ -4476,6 +4541,46 @@ let
           registeredByGroup (contributedByGroup "sourceDirs") localSourceDirs
         );
 
+        # The package entries the `packages` registry returns, each
+        # checked when it is forced. The registry is local alone:
+        # consumed projects contribute their packages through the
+        # package overlays they export.
+        packageEntries =
+          if builtins.isFunction rawPackages then
+            let
+              registered = rawPackages bootstrapLib;
+            in
+            if builtins.isList registered then
+              builtins.map (
+                entry:
+                if builtins.isAttrs entry && (entry._type or null) == "caisson-package" then
+                  entry
+                else
+                  builtins.throw ''
+                    mkLib expects each item of the list ${registryArgument "packages"} returns to be a
+                    package entry, as `lib.caisson-core.mkPackages` makes them, but got
+                    ${
+                      if builtins.isAttrs entry then
+                        "a set that is no package entry"
+                      else
+                        "${if builtins.isInt entry then "an" else "a"} ${builtins.typeOf entry}"
+                    }.
+                  ''
+              ) registered
+            else
+              builtins.throw ''
+                mkLib expects ${registryArgument "packages"} to return a list of package entries,
+                as `lib.caisson-core.mkPackages` makes them, but it returned
+                ${if builtins.isInt registered then "an" else "a"} ${builtins.typeOf registered}.
+              ''
+          else
+            builtins.throw ''
+              mkLib expects ${registryArgument "packages"} to be a function that takes the bootstrap
+              library and returns package entries, usually
+              `lib: lib.caisson-core.mkPackages ./packages`, but got
+              ${if builtins.isInt rawPackages then "an" else "a"} ${builtins.typeOf rawPackages}.
+            '';
+
         # The configurations of this tree, keyed by integration then
         # name (`configs/<integration>/<name>` on disk): the modules a top
         # configuration evaluates and the child configurations a configuration evaluates,
@@ -4755,8 +4860,10 @@ let
         # export selections drawn
         # from the manifest treat project-borne entries exactly like
         # hand-registered entries; `projects` keeps the raw per-project
-        # capture. Checks belong to the export side (integrations), not
-        # here.
+        # capture. `packages` are the package entries of the `packages`
+        # registry, in every stage, so the functions of the registry
+        # arguments take them from the lib they receive. Checks belong
+        # to the export side (integrations), not here.
         stageManifest = {
           _type = "caisson-manifest";
           type = "lib";
@@ -4768,6 +4875,7 @@ let
             systems
             ;
           dependencies = recordedDependencies;
+          packages = packageEntries;
           libOverlays = registeredLibOverlays;
           libOverlayProjects = registeredLibOverlayProjects;
           inputs = [ ];
@@ -4916,6 +5024,9 @@ let
           };
           mkLibOverlay = mkLibOverlayHere;
           mkPkgOverlay = mkPkgOverlayFor {
+            inherit finalLib;
+          };
+          mkPackage = mkPackageFor {
             inherit finalLib;
           };
         };
@@ -5763,6 +5874,56 @@ in
         ```
       */
       mkPkgOverlay = mkPkgOverlayFor {
+        finalLib = final;
+      };
+      /**
+        Builds a package from a file that takes the
+        [closure](../concepts/closed-over-dependencies.md): the function
+        that `callPackage` calls.
+
+        A package file takes the closure
+        `{ closure-lib, mkPackage, ... }` as its first argument set, as a
+        module or package overlay file does, and returns the function
+        that `callPackage` calls. It writes `{ ... }:` when it uses
+        nothing of the closure. `closure-lib` is the composed library of
+        the project that registered the package, bound lazily. It is
+        bound when the file is imported, so it is not an argument of
+        `callPackage`, and `.override` cannot replace it. The `lib`
+        argument that `callPackage` passes is the package set's `lib`.
+        The `mkPackage` in the closure builds a package from another
+        file, which a package file can call as a sub-package.
+        [`mkPackages`](lib-caisson.md#lib.caisson.mkPackages) applies
+        `mkPackage` to each `package.nix` it finds.
+
+        # Inputs
+
+        `freeformPackage`
+
+        : A function of the closure, or a path to a file that contains it.
+
+        # Type
+
+        ```
+        mkPackage ::
+          Path | ({ closure-lib :: Lib; mkPackage :: a; } -> (AttrSet -> Any))
+          -> AttrSet -> Any
+        ```
+
+        # Examples
+
+        ```nix
+        # packages/greet/package.nix
+        { closure-lib, ... }:
+        { writeShellScriptBin }:
+        writeShellScriptBin "greet" "echo ${closure-lib.my-project.greeting "world"}"
+        ```
+
+        ```nix
+        lib.caisson.mkPackage ./packages/greet/package.nix
+        => <the function that callPackage calls>
+        ```
+      */
+      mkPackage = mkPackageFor {
         finalLib = final;
       };
       /**

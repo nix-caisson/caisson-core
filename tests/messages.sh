@@ -554,6 +554,40 @@ refuses "compose of entries that are not a list names compose and entries" \
   "(lib.caisson-core.compose { entries = { }; }).lib" \
   "error: caisson-core: compose takes \`entries\`, a list of entries { key ? null, imports ? [ ], overlay }, but got a set"
 
+# The refusals of the `packages` registry argument name the argument
+# and say what it returns.
+refuses "a packages argument that is not a function is refused, with the argument and the reader" \
+  "((import ./.).mkLib { dependencies = { }; packages = 3; }).caisson-core.libManifest.packages" \
+  "mkLib expects \`packages\` to be a function that takes the bootstrap" \
+  "\`lib: lib.caisson-core.mkPackages ./packages\`, but got" \
+  "an int."
+
+refuses "a packages function that returns a set is refused, with the argument" \
+  "$(dataDirsWith packages '{ }')" \
+  "mkLib expects \`packages\` to return a list of package entries," \
+  "but it returned" \
+  "a set."
+
+refuses "an item of the packages list that is no package entry is refused, with the argument" \
+  "$(dataDirsWith packages '[ { a = 1; } ]')" \
+  "mkLib expects each item of the list \`packages\` returns to be a" \
+  "but got" \
+  "a set that is no package entry."
+
+# A package file without the closure arg list: the refusal names the
+# file and the closure pattern.
+refuses "a package file without the closure arg list names the file and the pattern" \
+  "lib.caisson-core.mkPackage ./tests/fixtures/packages-closure/bare/package.nix" \
+  "/tests/fixtures/packages-closure/bare/package.nix" \
+  "{ closure-lib, mkPackage, ... }"
+
+# A directory name that is not an attribute path: the refusal quotes
+# it and says how an attribute path is written.
+refuses "a package directory whose name is not an attribute path is refused, with the name" \
+  "builtins.map (entry: entry.attrPath) (lib.caisson-core.mkPackages ./tests/fixtures/packages-bad-name)" \
+  "caisson-core: the directory of a package is \`a..b\`, which is not an attribute path: it has an empty segment." \
+  "segment that holds a dot in double quotes, as in \`nodePackages.\"foo.js\"\`."
+
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
   exit 1

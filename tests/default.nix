@@ -1100,6 +1100,7 @@ let
         evalDataDirs = true;
         sourceDirs = true;
         pkgSets = true;
+        packages = true;
       }
       && throws (core.mkLib { dependencies = [ ]; });
 
@@ -1779,40 +1780,30 @@ let
       && (import (registry.ssh-keys.linked + "/flake.nix")) ? outputs;
 
     # `mkSourceDirs` reads the same layout, and each entry is the
-    # directory copied to a store path of its own, `<name>-source`.
-    readersMkSourceDirsCopiesEachEntry =
+    # directory as a path, which a derivation that interpolates it
+    # copies alone.
+    readersMkSourceDirsGivesEachEntryAsAPath =
       let
         registry = core.mkSourceDirs ./fixtures/data-dirs;
         admins = registry.ssh-keys.admins;
       in
-      builtins.isString admins
-      && builtins.hasContext admins
-      &&
-        admins == builtins.path {
-          path = ./fixtures/data-dirs/ssh-keys/admins;
-          name = "admins-source";
-        }
-      && builtins.match ".*-admins-source" admins != null
+      builtins.isPath admins
+      && admins == ./fixtures/data-dirs/ssh-keys/admins
+      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}-admins" "${admins}" != null
       && builtins.readFile (admins + "/key.pub") == "ssh-ed25519 AAAA admin\n";
 
-    # A source directory whose name holds bytes a store path name may
-    # not hold keeps its name in the registry, and its store path is
-    # named with each such byte replaced with `-`. A name that would
-    # begin the store path name with `.-` has its leading dot replaced
-    # too.
-    readersMkSourceDirsNamesTheStorePath =
+    # A source directory keeps its name in the registry, whatever bytes
+    # it holds.
+    readersMkSourceDirsKeepTheDirectoryName =
       let
         registry = core.mkSourceDirs ./fixtures/source-dir-names;
-        spaced = registry.crates."has space&more";
-        dotted = registry.crates.".-dotted";
       in
       builtins.attrNames registry.crates == [
         ".-dotted"
         "has space&more"
       ]
-      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}-has-space-more-source" spaced != null
-      && builtins.readFile (spaced + "/main.rs") == "fn main() {}\n"
-      && builtins.match "${builtins.storeDir}/[a-z0-9]{32}---dotted-source" dotted != null;
+      && registry.crates."has space&more" == ./fixtures/source-dir-names/crates + "/has space&more"
+      && builtins.readFile (registry.crates."has space&more" + "/main.rs") == "fn main() {}\n";
 
     # The constructors take a path, and refuse anything else.
     readersDataDirConstructorsTakeAPath =
@@ -1840,7 +1831,7 @@ let
       }
       && listed sourceDirs == listed evalDataDirs
       && evalDataDirs.ssh-keys.admins == ./fixtures/data-dirs-stray/ssh-keys/admins
-      && builtins.isString sourceDirs.ssh-keys.admins
+      && sourceDirs.ssh-keys.admins == ./fixtures/data-dirs-stray/ssh-keys/admins
       && throws evalDataDirs."README.md"."README.md"
       && throws evalDataDirs.ssh-keys."notes.md"
       && throws sourceDirs."README.md"."README.md"
@@ -1881,7 +1872,7 @@ let
         given = manifestOf {
           ssh-keys = {
             admins = core.mkEvalDataDir ./fixtures/data-dirs/ssh-keys/admins;
-            copied = core.mkSourceDir ./fixtures/data-dirs/ssh-keys/admins;
+            copied = builtins.path { path = ./fixtures/data-dirs/ssh-keys/admins; };
             number = 3;
             plain = "/data/ssh-keys/admins";
           };
@@ -2027,6 +2018,7 @@ let
           pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./fixtures/default-dirs/pkg-overlays;
           evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./fixtures/default-dirs/eval-data-dirs;
           sourceDirs = lib: lib.caisson-core.mkSourceDirs ./fixtures/default-dirs/source-dirs;
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/default-dirs/packages;
         };
         modulesOf = builtins.mapAttrs (
           _class:
@@ -2054,6 +2046,9 @@ let
             libOverlays = overlaysOf manifest.libOverlays;
             pkgOverlays = overlaysOf manifest.pkgOverlays;
             inherit (manifest) evalDataDirs sourceDirs;
+            packages = builtins.map (entry: {
+              inherit (entry) attrPath file project;
+            }) manifest.packages;
           };
         registered = registries byDirs;
       in
@@ -2062,6 +2057,7 @@ let
         "evalDataDirs"
         "libOverlays"
         "modules"
+        "packages"
         "pkgOverlays"
         "sourceDirs"
       ]
@@ -2072,10 +2068,15 @@ let
       && registered.pkgOverlays.default.origin == toString ./fixtures/default-dirs/pkg-overlays/default
       && registered.evalDataDirs.flake-pins.dev == ./fixtures/default-dirs/eval-data-dirs/flake-pins/dev
       &&
-        registered.sourceDirs.rust-crates.app == builtins.path {
-          path = ./fixtures/default-dirs/source-dirs/rust-crates/app;
-          name = "app-source";
-        }
+        registered.sourceDirs.rust-crates.app == ./fixtures/default-dirs/source-dirs/rust-crates/app
+      &&
+        registered.packages == [
+          {
+            attrPath = [ "hello" ];
+            file = ./fixtures/default-dirs/packages/hello/package.nix;
+            project = null;
+          }
+        ]
       && byDirs.fromDefaultDirs
       &&
         (applyPkgOverlays (core.pkgOverlaysFor [ byDirs.caisson-core.libManifest.pkgOverlays.default ]))
@@ -2152,6 +2153,181 @@ let
       && composed.fromDefaultDirs
       && manifest.configs == { }
       && manifest.root.path == ./fixtures/default-dirs;
+
+    # `mkPackages` reads a packages directory into one entry per
+    # directory, in the order of the names, with the name parsed as an
+    # attribute path in Nix syntax, a quoted segment keeping its dot,
+    # and leaves out a file beside them. `mkShardedPackages` reads the
+    # directories one level down. A directory that does not exist
+    # holds no packages. The entries of a library without a project
+    # name have a null project.
+    packagesReadersReadTheLayout =
+      let
+        flatDir = ./fixtures/packages/flat;
+        shardedDir = ./fixtures/packages/sharded;
+        flat = core.mkPackages flatDir;
+        sharded = core.mkShardedPackages shardedDir;
+      in
+      builtins.map (entry: entry.attrPath) flat == [
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [
+          "nodePackages"
+          "foo.js"
+        ]
+        [ "topside" ]
+      ]
+      && builtins.map (entry: entry.file) flat == [
+        (flatDir + "/kdePackages.qtTopside/package.nix")
+        (flatDir + ''/nodePackages."foo.js"/package.nix'')
+        (flatDir + "/topside/package.nix")
+      ]
+      && builtins.all (entry: entry.project == null && entry._type == "caisson-package") flat
+      && builtins.map (entry: entry.file) sharded == [
+        (shardedDir + "/zz/hello/package.nix")
+        (shardedDir + "/qt/kdePackages.qtTopside/package.nix")
+        (shardedDir + "/to/topside/package.nix")
+      ]
+      && core.mkPackages ./fixtures/packages/absent == [ ]
+      && core.mkShardedPackages ./fixtures/packages/absent == [ ];
+
+    # An attribute path in Nix syntax: a quoted segment keeps its dot,
+    # and a backslash in quotes escapes the byte after it. An empty
+    # segment, a quote left open, or text after a closing quote is
+    # refused.
+    packagesAttrPathsParseNixSyntax =
+      let
+        attrPathOf = (import ../lib-overlays/readers/packages.nix).attrPathOf "the directory of a package";
+      in
+      attrPathOf ''a."b\"c".d'' == [
+        "a"
+        "b\"c"
+        "d"
+      ]
+      && throws (attrPathOf "a..b")
+      && throws (attrPathOf ''a."b'')
+      && throws (attrPathOf ''"a"b'')
+      && throws (attrPathOf ".a")
+      && throws (attrPathOf "a.")
+      &&
+        attrPathOf ''"".a'' == [
+          ""
+          "a"
+        ];
+
+    # mkLib records the entries its `packages` registry returns in the
+    # manifest of every stage, each with the project's name, and a call
+    # without `packages` records none.
+    lifecyclePackagesInTheManifest =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe";
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat;
+          # The function of a registry argument takes the entries from
+          # the lib it receives.
+          pkgOverlays = lib: {
+            probe = lib.caisson-core.mkPkgOverlay (_: {
+              overlay = _: _: {
+                seen = builtins.length lib.caisson-core.libManifest.packages;
+              };
+            });
+          };
+        };
+        manifest = composed.caisson-core.libManifest;
+      in
+      builtins.map (entry: entry.attrPath) manifest.packages == [
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [
+          "nodePackages"
+          "foo.js"
+        ]
+        [ "topside" ]
+      ]
+      && builtins.all (entry: entry.project == "probe") manifest.packages
+      && (manifest.pkgOverlays.probe.overlay { } { }).seen == 3
+      && (core.mkLib { dependencies = { }; }).caisson-core.libManifest.packages == [ ];
+
+    # A package file takes the closure as its first argument list and
+    # returns the function `callPackage` calls. `closure-lib` is the
+    # library of the project, bound when the file is imported, so it is no
+    # argument of that function, and `mkPackage` in the closure makes a
+    # sub-package. A file without the closure layer is refused.
+    lifecyclePackagesTakeTheClosure =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe";
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages-closure;
+        };
+        entries = composed.caisson-core.libManifest.packages;
+        greet = (builtins.elemAt entries 1).package;
+        bare = (builtins.elemAt entries 0).package;
+        called = greet { };
+      in
+      builtins.functionArgs greet == { greeting = true; }
+      && called.greeting == "hello"
+      && called.entries == 2
+      && builtins.functionArgs called.sub == { name = false; }
+      && called.sub { name = "sub"; } == "sub"
+      && throws bare;
+
+    # `packages` that is not a function returning package entries is
+    # refused, naming the argument.
+    lifecyclePackagesRefused =
+      let
+        manifestOf =
+          packages:
+          (core.mkLib {
+            dependencies = { };
+            inherit packages;
+          }).caisson-core.libManifest;
+      in
+      throws (manifestOf [ ]).packages
+      && throws (manifestOf { a = ./fixtures/packages/package.nix; }).packages
+      && throws (manifestOf (_lib: { })).packages
+      && throws (builtins.deepSeq (manifestOf (_lib: [ { a = 1; } ])).packages true)
+      && !(throws (manifestOf (lib: lib.caisson-core.mkPackages ./fixtures/packages/flat)).packages);
+
+    # `conventions` fills `packages` where the call leaves it out, the
+    # call wins where it gives it, and a `conventions` without the
+    # field gives no packages.
+    lifecyclePackagesFromConventions =
+      let
+        withPackages = _path: {
+          packages = lib: lib.caisson-core.mkShardedPackages ./fixtures/packages/sharded;
+        };
+        without = path: { modules = lib: lib.caisson-core.mkModules (path + "/modules"); };
+        attrPathsOf =
+          args:
+          builtins.map (entry: entry.attrPath)
+            (core.mkLib (
+              {
+                dependencies = { };
+                root = rootAt ./fixtures/packages;
+              }
+              // args
+            )).caisson-core.libManifest.packages;
+      in
+      attrPathsOf { conventions = withPackages; } == [
+        [ "hello" ]
+        [
+          "kdePackages"
+          "qtTopside"
+        ]
+        [ "topside" ]
+      ]
+      &&
+        attrPathsOf {
+          conventions = withPackages;
+          packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat;
+        } == attrPathsOf { packages = lib: lib.caisson-core.mkPackages ./fixtures/packages/flat; }
+      && attrPathsOf { conventions = without; } == [ ];
 
     # A `conventions` written for another version of mkLib: a field it
     # does not give is no registration, and a field that names no
@@ -2456,6 +2632,7 @@ let
         "modules"
         "namespaces"
         "nearest"
+        "packages"
         "parent"
         "pkgOverlayProjects"
         "pkgOverlays"
@@ -2476,6 +2653,7 @@ let
       && manifest.nearest == { }
       && manifest.children == { }
       && manifest.pkgOverlays == { }
+      && manifest.packages == [ ]
       &&
         manifest.dependencies == {
           probe = theDependencies.probe // {

@@ -3,9 +3,10 @@
 # The directory readers: registrations derived from the layout the
 # conventions fix, so a tree that keeps the layout names only the
 # directory. The readers (`mkModules`, `mkLibOverlays`,
-# `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`), `defaultDirs`,
-# and the entry constructors of the two directory registries
-# (`mkEvalDataDir`, `mkSourceDir`) carry doc comments below.
+# `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `mkPackages`, and
+# `mkShardedPackages`), `defaultDirs`, and the entry constructors of
+# the two directory registries (`mkEvalDataDir`, `mkSourceDir`) carry
+# doc comments below.
 #
 # Neither constructor filters files. mkLib checks the kinds and the
 # entries of both registries, local and contributed: each kind is an
@@ -38,10 +39,15 @@
 # have the same two levels, with a kind in place of a class: caisson-core
 # keeps no list of kinds, and an entry is any directory, or a symlink to
 # one, whatever it holds. A stray entry at either level is listed and
-# throws when it is forced, as in a modules directory. A tree with another
-# layout registers by hand.
+# throws when it is forced, as in a modules directory. The packages
+# readers differ: an entry is a directory named after an attribute
+# path, a file beside the entries is not listed, and a directory
+# without a package.nix fails where its package is called
+# (packages.nix). A tree with another layout registers by hand.
 { ... }:
 let
+
+  packages = builtins.import ./packages.nix;
 
   # What an entry of a directory being read is, for the messages.
   entryRule = "a directory that holds a default.nix, or a symlink to such a directory";
@@ -228,65 +234,19 @@ let
   */
   mkEvalDataDir = path: dataDirPath "mkEvalDataDir" "./eval-data-dirs/ssh-keys/admins" path;
 
-  # The name of the store path of a source directory: the name of the
-  # directory, less the hash where the directory is a store path itself,
-  # such as the root of a flake.
-  sourceNameOf =
-    path:
-    let
-      string = builtins.toString path;
-      base = builtins.baseNameOf string;
-      hashLength = 33;
-    in
-    if builtins.dirOf string == builtins.storeDir && builtins.stringLength base > hashLength then
-      builtins.substring hashLength (builtins.stringLength base - hashLength) base
-    else
-      base;
-
-  # The name of the store path of a source directory named `name`,
-  # `<name>-source`: each byte of `name` outside the bytes a store path
-  # name may hold replaced with `-`, and the leading dots replaced with
-  # `-` where the name would begin with `.-` or `..-`, which a store
-  # path name may not. `name` is cut so that the store path name has at
-  # most the 211 bytes a store path name may have.
-  sourceStoreNameOf =
-    name:
-    let
-      replaced = builtins.concatStringsSep "" (
-        builtins.map (part: if builtins.isList part then "-" else part) (
-          builtins.split "[^A-Za-z0-9+._?=-]" (builtins.substring 0 204 name)
-        )
-      );
-      named = "${replaced}-source";
-      leading = builtins.match "(\\.\\.?)(-.*)" named;
-    in
-    if leading == null then
-      named
-    else
-      builtins.replaceStrings [ "." ] [ "-" ] (builtins.head leading) + builtins.elemAt leading 1;
-
   /**
     The `sourceDirs` registry entry for a directory of files
     meant to end up in the store, such as the source of a package, a
     wallpaper, or a web root.
 
-    `mkSourceDir` copies the directory to a separate store path. A
-    derivation that takes it as `src` therefore depends on that
-    directory alone and not on the whole tree it is in. The store path
-    is named `<name>-source` after the directory. In that name, each
-    byte that a store path name may not contain is replaced with `-`, so a
-    non-ASCII character gives one `-` per byte. A store path name may
-    not begin with `.-` or `..-`. In a name that would begin that way,
-    the leading dots are replaced with `-` too. A store path name may
-    have at most 211 bytes, so a directory name longer than 204 bytes is
-    cut to 204 bytes. The registry entry keeps the directory name.
-
-    The copy is only passed to derivations, so it evaluates under
-    `nix flake check --no-build` too. A read of a file through it during
-    evaluation fails there, as any read through a copy does. The
-    constructor filters no files, and it refuses a value that is not a
-    path. Nothing in the registry is for secrets: an entry is copied
-    into the store.
+    `mkSourceDir` returns the path itself. A derivation that
+    interpolates it, or takes it as `src`, copies that directory alone
+    to the store, so the derivation does not depend on the whole tree
+    the directory is in. The path is a valid `root` for
+    `lib.fileset.toSource`, which narrows it further. The constructor
+    filters no files, and it refuses a value that is not a path.
+    Nothing in the registry is for secrets: an entry is copied into
+    the store when a derivation uses it.
 
     # Inputs
 
@@ -297,7 +257,7 @@ let
     # Type
 
     ```
-    mkSourceDir :: Path -> String
+    mkSourceDir :: Path -> Path
     ```
 
     # Examples
@@ -308,15 +268,7 @@ let
     sourceDirs = lib: { rust-crates.app = lib.caisson.mkSourceDir ./.; };
     ```
   */
-  mkSourceDir =
-    path:
-    let
-      checked = dataDirPath "mkSourceDir" "./source-dirs/crates/app" path;
-    in
-    builtins.path {
-      path = checked;
-      name = sourceStoreNameOf (sourceNameOf checked);
-    };
+  mkSourceDir = path: dataDirPath "mkSourceDir" "./source-dirs/crates/app" path;
 
   mkEvalDataDirs = lib: dir: dataDirsOf "mkEvalDataDirs" lib.caisson-core.mkEvalDataDir dir;
 
@@ -330,13 +282,34 @@ let
     lib: dir:
     builtins.mapAttrs (_name: path: lib.caisson-core.mkPkgOverlay path) (entriesOf "mkPkgOverlays" dir);
 
+  # The name of the project of a library, as its manifest records it;
+  # null for a library without one.
+  projectOf =
+    lib:
+    let
+      manifest = lib.caisson-core.libManifest or null;
+    in
+    if builtins.isAttrs manifest then manifest.name or null else null;
+
+  mkPackages =
+    lib: dir:
+    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (packages.packageFilesIn dir);
+
+  mkShardedPackages =
+    lib: dir:
+    packages.entriesOf lib.caisson-core.mkPackage (projectOf lib) (
+      packages.shardedPackageFilesIn dir
+    );
+
   /**
     The `mkLib` arguments that the layout assigns a directory under a
     path: `modules`, `configs`, `libOverlays`, `pkgOverlays`,
-    `evalDataDirs`, and `sourceDirs`. Each is a function of a library
-    that applies that library's reader to the directory of that
-    name under the path (`modules`, `configs`, `lib-overlays`,
-    `pkg-overlays`, `eval-data-dirs`, and `source-dirs`).
+    `evalDataDirs`, `sourceDirs`, and `packages`. Each is a function of
+    a library that applies that library's reader to the directory of
+    that name under the path (`modules`, `configs`, `lib-overlays`,
+    `pkg-overlays`, `eval-data-dirs`, `source-dirs`, and `packages`).
+    The reader of `packages` is
+    [`mkPackages`](lib-caisson.md#lib.caisson.mkPackages).
 
     `defaultDirs` is a `conventions` for `mkLib`, which calls it with its
     `root`'s `path`.
@@ -360,7 +333,8 @@ let
       libOverlays :: Lib -> AttrsOf LibOverlay;
       pkgOverlays :: Lib -> AttrsOf PkgOverlay;
       evalDataDirs :: Lib -> AttrsOf (AttrsOf Path);
-      sourceDirs :: Lib -> AttrsOf (AttrsOf String);
+      sourceDirs :: Lib -> AttrsOf (AttrsOf Path);
+      packages :: Lib -> [Package];
     }
     ```
 
@@ -378,6 +352,7 @@ let
     pkgOverlays = lib: lib.caisson-core.mkPkgOverlays (root + "/pkg-overlays");
     evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs (root + "/eval-data-dirs");
     sourceDirs = lib: lib.caisson-core.mkSourceDirs (root + "/source-dirs");
+    packages = lib: lib.caisson-core.mkPackages (root + "/packages");
   };
 
 in
@@ -566,7 +541,7 @@ in
         # Type
 
         ```
-        mkSourceDirs :: Path -> AttrsOf (AttrsOf String)
+        mkSourceDirs :: Path -> AttrsOf (AttrsOf Path)
         ```
 
         # Examples
@@ -576,6 +551,82 @@ in
         ```
       */
       mkSourceDirs = mkSourceDirs final;
+      /**
+        Builds the list of package entries that `mkLib` takes as
+        `packages` from a directory of packages,
+        `<dir>/<attr.path>/package.nix`.
+
+        Each directory name is the attribute path of its package,
+        relative to the project, written in Nix syntax. Segments are
+        separated by dots, and a segment that contains a dot is written
+        in double quotes, as in `nodePackages."foo.js"`. An entry holds
+        the attribute path as a list, the function that `callPackage`
+        calls, the `package.nix` file, and the name of the project that
+        the library's manifest records, or null. The function is
+        [`lib.caisson.mkPackage`](lib-caisson.md#lib.caisson.mkPackage)
+        applied to the file, taken from the library that holds the
+        reader. The entries come in the order of the directory names.
+
+        The reader lists the directories at one fixed depth and builds
+        the path of the `package.nix` in each. It does not check that
+        the file exists, so a directory without a `package.nix` fails
+        where its package is called. A file beside the directories is
+        not listed. A directory that does not exist gives the empty
+        list. A project with another layout writes the registration by
+        hand.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkPackages :: Path -> [Package]
+        ```
+
+        # Examples
+
+        ```nix
+        packages = lib: lib.caisson.mkPackages ./packages;
+        ```
+      */
+      mkPackages = mkPackages final;
+      /**
+        Builds the same package entries as
+        [`lib.caisson.mkPackages`](lib-caisson.md#lib.caisson.mkPackages)
+        from a directory sharded as nixpkgs' `pkgs/by-name` is,
+        `<dir>/<shard>/<attr.path>/package.nix`.
+
+        By convention, the shard is the first two characters of the
+        last segment of the attribute path, lowercased, as in
+        `qt/kdePackages.qtTopside`. The reader does not check the shard:
+        a package under another shard gets the attribute path of its
+        directory name all the same. Entries, a file at either level,
+        and a missing directory are handled as `mkPackages` handles
+        them.
+
+        # Inputs
+
+        `dir`
+
+        : The directory to read.
+
+        # Type
+
+        ```
+        mkShardedPackages :: Path -> [Package]
+        ```
+
+        # Examples
+
+        ```nix
+        packages = lib: lib.caisson.mkShardedPackages ./packages;
+        ```
+      */
+      mkShardedPackages = mkShardedPackages final;
       inherit
         defaultDirs
         mkEvalDataDir

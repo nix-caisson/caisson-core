@@ -167,13 +167,17 @@ core.mkLib {
                                       # evaluation reads, given the
                                       # bootstrap lib; an entry is made
                                       # with lib.caisson-core.mkEvalDataDir
-  sourceDirs = lib: { };              # kind-keyed directories that end up
-                                      # in the store, given the bootstrap
-                                      # lib; an entry is made with
-                                      # lib.caisson-core.mkSourceDir
+  sourceDirs = lib: { };              # kind-keyed directories that
+                                      # packages build from, given the
+                                      # bootstrap lib; an entry is made
+                                      # with lib.caisson-core.mkSourceDir
   pkgSets = lib: { };                 # package configs by config name, each
                                       # an integration's mkConfiguration
                                       # call, given the registered lib
+  packages = lib: [ ];                # package entries, given the
+                                      # bootstrap lib; built with
+                                      # lib.caisson-core.mkPackages
+                                      # (see Packages)
   projects = dependencies: { inherit (dependencies) some-pin; };
                                       # consumed projects by project name,
                                       # selected from `dependencies`
@@ -202,7 +206,8 @@ The rest of this section is reference, one topic per heading:
 - what it holds: [The composed library](#the-composed-library),
   [The closure](#the-closure),
   [Composing caisson-core](#composing-caisson-core),
-  [Projects](#projects), [Package overlays](#package-overlays);
+  [Projects](#projects), [Package overlays](#package-overlays),
+  [Packages](#packages);
 - what it records: [The manifest](#the-manifest), [History](#history),
   [Phase manifests](#phase-manifests);
 - the tree of configurations: [Configurations](#configurations),
@@ -334,6 +339,7 @@ handed:
 | `pkg-overlays/<name>/default.nix` | `pkgOverlays = lib: lib.caisson-core.mkPkgOverlays ./pkg-overlays;` |
 | `eval-data-dirs/<kind>/<name>/` | `evalDataDirs = lib: lib.caisson-core.mkEvalDataDirs ./eval-data-dirs;` |
 | `source-dirs/<kind>/<name>/` | `sourceDirs = lib: lib.caisson-core.mkSourceDirs ./source-dirs;` |
+| `packages/<attr.path>/package.nix` | `packages = lib: lib.caisson-core.mkPackages ./packages;` |
 
 - A reader is a function of the lib that the registry function is
   handed, so a composition that registers another
@@ -347,13 +353,16 @@ handed:
   that names it and says what the directory may hold. Listing the
   directory does not throw, so an evaluation that forces no stray
   entry succeeds, and one that forces every entry fails. A stray file
-  cannot silently vanish from a registry.
+  cannot silently vanish from a registry. The packages readers are
+  the exception (see Packages).
 - `mkLibOverlays` applies `mkLibOverlay` to each entry,
   `mkPkgOverlays` applies `mkPkgOverlay`, `mkEvalDataDirs` applies
-  `mkEvalDataDir`, and `mkSourceDirs` applies `mkSourceDir`.
+  `mkEvalDataDir`, `mkSourceDirs` applies `mkSourceDir`, and
+  `mkPackages` applies `mkPackage`.
 - A directory that does not exist registers nothing: each reader
-  gives the empty set for it. In a flake, a directory git does not
-  track is not in the flake source, so it registers nothing too.
+  gives the empty set for it, or the empty list of packages. In a
+  flake, a directory git does not track is not in the flake source,
+  so it registers nothing too.
 - A tree with another layout writes the registrations by hand.
 - `mkLib` checks what each registry function returns. `modules` and
   `configs` return an attribute set keyed by registry key, each an
@@ -371,14 +380,14 @@ handed:
 `defaultDirs path` gives the registrations in the table, for the
 directories under `path`, as an attribute set with the names
 `modules`, `configs`, `libOverlays`, `pkgOverlays`, `evalDataDirs`,
-and `sourceDirs`. Each value is the function from the table. Every
-name is present whatever `path` holds.
+`sourceDirs`, and `packages`. Each value is the function from the
+table. Every name is present whatever `path` holds.
 
 `defaultDirs` is a `conventions` for `mkLib`. `mkLib` calls
 `conventions` with the `path` of its `root`, and each registry
 argument (`modules`, `configs`, `libOverlays`, `pkgOverlays`,
-`evalDataDirs`, `sourceDirs`, `pkgSets`) that the call leaves out
-or passes as null takes the field of the same name:
+`evalDataDirs`, `sourceDirs`, `pkgSets`, and `packages`) that the
+call leaves out or passes as null takes the field of the same name:
 
 ```nix
 core.mkLib {
@@ -437,24 +446,13 @@ by kind and then name. The first level of `eval-data-dirs` and of
 `source-dirs` is the kind, whatever its name, and caisson-core keeps
 no list of kinds.
 
-- `mkEvalDataDir path` is the path itself, a part of the tree it is
-  in. Its entries are read during evaluation: the `flake.lock` that a
-  pin reader reads, a key file that a configuration reads. It is not
-  copied to the store. In a read-only evaluation, such as
-  `nix flake check --no-build`, Nix computes a store copy of a path
-  without making it, and a read through that copy fails.
-- `mkSourceDir path` copies the directory to a separate store path,
-  named `<name>-source` after the directory. Each byte of the name
-  that a store path name may not hold is replaced with `-`, so a
-  non-ASCII character gives one `-` per byte. A store path name that
-  would begin with `.-` or `..-` has those dots replaced with `-`, and
-  the name is cut so that the store path name has at most 211 bytes.
-  A derivation that takes it as `src` depends on that directory
-  alone, and not on the whole tree it is in. A read-only evaluation
-  computes the copy, which only flows into derivations, so it
-  evaluates there too.
-- Both take a path and refuse any other value. Neither constructor
-  filters files.
+- `evalDataDirs` holds files that evaluation reads, such as the
+  `flake.lock` of a pin set, SSH keys, and JSON that a module imports.
+- `sourceDirs` holds data that packages build from, such as the
+  source of a package, which a derivation takes as `src`.
+- `mkEvalDataDir path` and `mkSourceDir path` each return the path
+  itself. Both refuse any other value, and neither filters files.
+  `lib.fileset.toSource` takes an entry as `root`.
 - `mkLib` checks both registries, the local registrations and those
   a listed project contributes alike. Each kind is an attribute set
   of entries by name, and each entry is a path or a string with
@@ -463,7 +461,7 @@ no list of kinds.
   the refusal names it, the registry, and, for a contributed one,
   the project.
 - Nothing in either registry is for secrets: the entries of both are
-  copied into the store, as the tree that holds them is.
+  in the store whenever the tree that holds them is.
 
 A tree whose source sits at its root can register it by hand:
 
@@ -500,8 +498,8 @@ The composed library holds these names under `caisson-core`:
 | Group | Names |
 | --- | --- |
 | Composition | `mkLib`, `mkExtendedLib`, `coreEntries`, `compose`, `resolve`, `importApply` |
-| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir` |
-| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `defaultDirs` |
+| Entry constructors | `mkLibOverlay`, `mkPkgOverlay`, `mkModule` (given a registry key), `mkEvalDataDir`, `mkSourceDir`, `mkPackage` |
+| Directory readers | `mkModules`, `mkLibOverlays`, `mkPkgOverlays`, `mkEvalDataDirs`, `mkSourceDirs`, `mkPackages`, `mkShardedPackages`, `defaultDirs` |
 | Package overlays | `pkgOverlaysFor` |
 | Registry names | `namedKeys` |
 | Manifests | `libManifest`, `pkgsManifest`, `evalManifest`, `manifestOf`, `namePathOf`, `definers`, `projectOfFile` |
@@ -678,6 +676,74 @@ and modules. `namedKeys` gives their keys, so an entry that a listed
 project re-exports, such as `<project>/<other>/default`, is not among
 them. The layer that builds package sets applies both.
 
+### Packages
+
+`packages` registers the tree's packages: a function that takes the
+bootstrap library and returns a list of package entries. The entries
+usually come from a directory with one directory per package, named
+after its attribute path in Nix syntax, that holds its `package.nix`:
+
+```nix
+# packages/hello/package.nix
+# packages/kdePackages.qtHello/package.nix
+# packages/nodePackages."hello.js"/package.nix
+packages = lib: lib.caisson-core.mkPackages ./packages;
+```
+
+The manifest records the entries as `packages`, in every stage, so a
+registry argument takes them from the library it receives. A
+`packages` that is not a function, a return value that is not a
+list, or an item that is not a package entry is refused when the
+entries are forced, and the refusal names the argument.
+
+A package file takes the closure as its first argument list, as a
+module or a package overlay file does, and returns the function that
+`callPackage` calls:
+
+```nix
+{ closure-lib, ... }:
+{ rustPlatform }:
+rustPlatform.buildRustPackage {
+  pname = "app";
+  version = "0.1.0";
+  src = closure-lib.caisson-core.libManifest.sourceDirs.rust-crates.app;
+  cargoLock.lockFile = closure-lib.caisson-core.libManifest.sourceDirs.rust-crates.app + "/Cargo.lock";
+}
+```
+
+`closure-lib` is the library of the tree, bound when the file is
+imported. It is no argument of `callPackage`, so `.override` cannot
+replace it, and `lib` is the `lib` of the package set. A file that
+uses neither `closure-lib` nor `mkPackage` starts with `{ ... }:`.
+
+- `mkPackage file` applies the closure,
+  `{ closure-lib, mkPackage, ... }`, to a package file, a path or the
+  function, and returns the function that `callPackage` calls. A file
+  without the closure layer is refused. A package file calls
+  `mkPackage` from its closure on another file to declare a
+  sub-package.
+- `mkPackages dir` reads `dir/<attr.path>/package.nix` into one entry
+  per directory, in the order of the names: `attrPath` as a list of
+  strings, `package`, which is `mkPackage` of the file, `file`, and
+  `project`, the `name` the manifest of the library records, or null.
+  A name is split on dots, and a segment written in double quotes
+  keeps its dots, so `nodePackages."hello.js"` is
+  `[ "nodePackages" "hello.js" ]`. A backslash in quotes escapes the
+  byte after it. A name with an empty unquoted segment or an open
+  quote is refused when its entry is forced.
+- `mkShardedPackages dir` reads `dir/<shard>/<attr.path>/package.nix`,
+  sharded as nixpkgs' by-name is, into the same entries. The shard is
+  not checked: a package under the wrong shard gets the attribute
+  path of its directory name all the same.
+- Both readers list the directories at a fixed depth and leave out a
+  file beside them. A directory without a `package.nix` fails where
+  its package is called.
+
+An entry holds no scope and no package set. caisson-core places
+nothing: the layer that builds package sets places the entries.
+Consumed projects contribute no entries. Their packages come through
+the package overlays they export.
+
 ### The manifest
 
 The manifest describes the composition and is recorded at
@@ -698,6 +764,7 @@ The manifest describes the composition and is recorded at
 | `libOverlayProjects`, `pkgOverlayProjects` | where each lib overlay and each package overlay came from, by name |
 | `configs` | the `configs` registration |
 | `pkgSets` | the package configs the `pkgSets` function declared, each finalized |
+| `packages` | the package entries of the `packages` registry, in every stage (see Packages) |
 | `entries` | the selection in composition order |
 | `libOverlayImports` | how the composition selected its lib overlays (see Selecting lib overlays); absent from the core lib's manifest |
 | `history` | the events recorded on the way to the lib |
