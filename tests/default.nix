@@ -47,7 +47,7 @@ let
   #
   # `projectFlake` is a flake input: its outputs, with the manifest in
   # `lib`. `projectTree` is a source tree a pin tool fetched, whose
-  # default.nix returns a caisson top carrying the same manifest under
+  # default.nix returns a top configuration carrying the same manifest under
   # `caisson.manifest`.
   projectTree = {
     outPath = ./fixtures/project-tree;
@@ -903,6 +903,36 @@ let
       } == "S";
 
     resolveMissIsNull = resolve { name = "probe-lib"; } == null;
+
+    # A null explicit argument and a null default give no source, and
+    # the next layer is used.
+    resolveNullDefaultFallsThrough =
+      resolve {
+        name = "probe-lib";
+        explicit = null;
+        defaults.probe-lib = null;
+        dependencies.probe-lib = "S";
+      } == "S"
+      &&
+        resolve {
+          name = "probe-lib";
+          defaults.probe-lib = null;
+        } == null;
+
+    # The composition's `ecosystemSrc` gives the pinned source for an
+    # ecosystem whose `defaultEcosystemSrc` entry is null, and the
+    # manifest records no default name for it.
+    lifecycleNullDefaultEcosystemSrcFallsThrough =
+      let
+        composed = core.mkLib {
+          dependencies.probe.outPath = "/probe-pinned";
+          defaultEcosystemSrc = _dependencies: { probe = null; };
+        };
+      in
+      composed.caisson-core.ecosystemSrc "probe" == {
+        outPath = "/probe-pinned";
+      }
+      && composed.caisson-core.libManifest.defaultEcosystemSrcNames == { };
 
     # `lists`, `attrsets`, `strings` and `functions`: what a builder
     # written on caisson-core uses in place of a library from outside.
@@ -2496,6 +2526,34 @@ let
       in
       throws (compose { entries = [ first ]; }).lib && !throws (compose { entries = [ loop ]; }).lib;
 
+    # An entry with no origin replaces an earlier entry with an origin
+    # under the same key, and a later entry with an origin replaces it.
+    composeEntryWithoutOriginReplacesAndIsReplaced =
+      let
+        withOrigin = {
+          key = "k";
+          origin = "/a.nix";
+          overlay = _final: _prev: { v = "a"; };
+        };
+        withoutOrigin = {
+          key = "k";
+          overlay = _final: _prev: { v = "b"; };
+        };
+      in
+      (compose {
+        entries = [
+          withOrigin
+          withoutOrigin
+        ];
+      }).lib.v == "b"
+      &&
+        (compose {
+          entries = [
+            withoutOrigin
+            withOrigin
+          ];
+        }).lib.v == "a";
+
     lifecycleLocalModulesRegister =
       let
         composed = core.mkLib {
@@ -2572,6 +2630,7 @@ let
         "libOverlays"
         "moduleProjects"
         "modules"
+        "namespaces"
         "nearest"
         "packages"
         "parent"
@@ -2709,6 +2768,71 @@ let
         };
       in
       !(composed.caisson-core.libManifest ? name);
+
+    # Each lib manifest records `namespaces`: the names in
+    # `lib.caisson-core`, and, for the namespace of the composition and
+    # of each listed project, the names in each of its attributes that
+    # is an attribute set, null for the others. A project named in
+    # neither, or whose namespace the lib does not hold, is left out.
+    lifecycleLibManifestRecordsNamespaces =
+      let
+        producer = core.mkLib {
+          dependencies = { };
+          name = "producer";
+          libOverlays = lib: {
+            default = lib.caisson-core.mkLibOverlay (
+              { ... }:
+              {
+                overlay = _final: _prev: {
+                  producer.tools = {
+                    b = 2;
+                    a = 1;
+                  };
+                };
+              }
+            );
+          };
+        };
+        composed = core.mkLib {
+          dependencies = { };
+          name = "my-project";
+          projects = _dependencies: {
+            producer.libOverlays = producer.caisson-core.libManifest.libOverlays;
+            absent.libOverlays = { };
+          };
+          libOverlays = lib: {
+            default = lib.caisson-core.mkLibOverlay (
+              { ... }:
+              {
+                overlay = _final: _prev: {
+                  my-project = {
+                    greet = x: x;
+                    broken = builtins.throw "not forced";
+                  };
+                };
+              }
+            );
+          };
+        };
+        namespaces = composed.caisson-core.libManifest.namespaces;
+      in
+      builtins.attrNames namespaces == [
+        "caisson-core"
+        "my-project"
+        "producer"
+      ]
+      && namespaces.my-project == {
+        greet = null;
+        broken = null;
+      }
+      && namespaces.producer == {
+        tools = [
+          "a"
+          "b"
+        ];
+      }
+      && builtins.elem "mkLib" namespaces.caisson-core
+      && builtins.elem "libManifest" namespaces.caisson-core;
 
     # `entries` lists the selection's keys in composition order:
     # caisson-core's forced entries first, then the selected entries
@@ -3088,7 +3212,7 @@ let
     # returns under `children` against the childless manifest, as the
     # children option of an integration does.
     #
-    # The top takes the name the composition declares, and its parent
+    # The top configuration takes the name the composition declares, and its parent
     # is the manifest of the lib. Each view runs on a lib whose
     # `evalManifest` is that view's manifest, and whose `libManifest`
     # and registries are those the composition built.
@@ -3347,7 +3471,7 @@ let
     # its name path, its type and its index within its operation. The
     # history of the full manifest is the history of the childless
     # manifest, then what each configuration beneath adds after the
-    # history it began with. A top has the empty name path, and the
+    # history it began with. A top configuration has the empty name path, and the
     # system above a configuration evaluated per system is a segment of
     # the path.
     lifecycleEveryConfigurationHasAHistory =
@@ -4365,6 +4489,51 @@ let
       && throws (finalize "all").outputs.marker
       && given.discoverArgs { system = "x86_64-linux"; } == "member under lib for x86_64-linux";
 
+    # A leaf of `argsNeeded` that `mkArg` did not make, such as a
+    # description given as a string, fails where the arg there is
+    # forced, even when the arg is given. The args beside it are
+    # passed on.
+    lifecycleArgsRefuseALeafThatIsNotAnArg =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        entry =
+          composed.caisson-core.deferChild
+            {
+              name = "member";
+              parent = composed.caisson-core.libManifest;
+            }
+            (
+              composed.caisson-core.mkDeferredConfiguration {
+                type = "stub";
+                configuration =
+                  {
+                    name,
+                    parent,
+                    args,
+                  }:
+                  stubIntegration "stub" composed (_lib: {
+                    token = args.token;
+                    other = args.other;
+                    argsNeeded = {
+                      token = "the API token";
+                      other = composed.caisson-core.mkArg { };
+                    };
+                  }) { inherit name parent; };
+              }
+            );
+        given = entry.finalize {
+          args = {
+            token = "given";
+            other = "kept";
+          };
+          argsSource = _: "given";
+        };
+      in
+      throws given.value.config.token && given.value.config.other == "kept";
+
     # What a level gives its direct children (`forDirectChildren`)
     # reaches its direct children of the class, a child
     # evaluated per system included, after the inherited defaults and
@@ -4425,6 +4594,197 @@ let
           "nearest"
           "direct"
         ];
+
+    # A structural configuration is no level for `forDirectChildren`,
+    # as a system is not: what a level gives its direct children passes
+    # through the structural configurations declared in it, at any
+    # depth, to the first configuration on each path that is not
+    # structural. A structural configuration does not receive it. What
+    # a structural configuration gives its direct children follows
+    # what it passes on, and a setting of `unsafeCrossChildReferences`
+    # it makes replaces the one it received. A configuration of
+    # another class that is not structural is a level.
+    lifecycleDirectAdditionsPassThroughStructural =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+          systems = [ "x86_64-linux" ];
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        grouping = stubIntegrationWith {
+          class = "group";
+          structural = true;
+        } "group";
+        addition = file: value: {
+          select = _lib: [ value ];
+          inherit file;
+        };
+        selected =
+          manifest:
+          builtins.concatMap (entry: entry.select manifest.value.seenLib) (
+            manifest.defaultModuleImports.${manifest.class} or [ ]
+          );
+        levelOf =
+          manifest: if manifest.crossChildLevel == null then null else manifest.crossChildLevel.name;
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forDirectChildren.extraDefaultModuleImports.stub = [ (addition "top.nix" "from the top") ];
+            forDirectChildren.extraDefaultModuleImports.group = [ (addition "top.nix" "for a group") ];
+            forDirectChildren.unsafeCrossChildReferences.stub = true;
+            children.group.rack = grouping lib (lib: {
+              children.group.shelf = grouping lib (lib: {
+                forDirectChildren.extraDefaultModuleImports.stub = [ (addition "shelf.nix" "from the shelf") ];
+                children.stub.node = classed "stub" "stub" lib (lib: {
+                  children.stub.inner = classed "stub" "stub" lib (_lib: { });
+                });
+                children.machine.host = stubIntegrationWith {
+                  class = "stub";
+                  perSystem = true;
+                } "machine" lib (_lib: { });
+              });
+              children.stub.sideways = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.off = grouping lib (lib: {
+              forDirectChildren.unsafeCrossChildReferences.stub = false;
+              children.stub.unread = classed "stub" "stub" lib (_lib: { });
+            });
+            children.layout.disk = classed "layout" "layout" lib (lib: {
+              children.stub.under = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        rack = top.children.group.rack;
+        shelf = rack.children.group.shelf;
+        node = shelf.children.stub.node;
+        host = shelf.children.system.x86_64-linux.children.machine.host;
+      in
+      rack.structural
+      && !node.structural
+      && selected rack == [ ]
+      && selected shelf == [ ]
+      && levelOf rack == null
+      &&
+        selected node == [
+          "from the top"
+          "from the shelf"
+        ]
+      &&
+        builtins.map (entry: entry.level) node.defaultModuleImports.stub == [
+          [ ]
+          [
+            {
+              type = "group";
+              name = "rack";
+            }
+            {
+              type = "group";
+              name = "shelf";
+            }
+          ]
+        ]
+      && builtins.all (entry: entry.direct) node.defaultModuleImports.stub
+      && selected node.children.stub.inner == [ ]
+      &&
+        selected host == [
+          "from the top"
+          "from the shelf"
+        ]
+      && selected rack.children.stub.sideways == [ "from the top" ]
+      && levelOf node == "probe-project"
+      && levelOf host == "probe-project"
+      && levelOf node.children.stub.inner == null
+      && levelOf top.children.group.off.children.stub.unread == null
+      && selected top.children.layout.disk.children.stub.under == [ ];
+
+    # `excludedDefaultModuleImports` of each container is handed down as
+    # its `extraDefaultModuleImports` is, and the manifest holds the
+    # entries in force as `excludedDefaultModuleImports`: through
+    # `forChildren` to every configuration of the class beneath, through
+    # `forNearestChildren` to the nearest ones, and through
+    # `forDirectChildren` to the direct children. Each container records
+    # the field, empty where the evaluation gives none.
+    lifecycleExclusionsAreHandedDownByContainer =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        exclusion = file: value: {
+          select = _lib: [ value ];
+          inherit file;
+        };
+        excluded =
+          manifest:
+          builtins.concatMap (entry: entry.select manifest.value.seenLib) (
+            manifest.excludedDefaultModuleImports.stub or [ ]
+          );
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.excludedDefaultModuleImports.stub = [ (exclusion "all.nix" "all") ];
+            forNearestChildren.excludedDefaultModuleImports.stub = [ (exclusion "near.nix" "nearest") ];
+            forDirectChildren.excludedDefaultModuleImports.stub = [ (exclusion "direct.nix" "direct") ];
+            children.stub.child = classed "stub" "stub" lib (lib: {
+              children.stub.grandchild = classed "stub" "stub" lib (_lib: { });
+            });
+            children.group.layout = classed "group" "group" lib (lib: {
+              children.stub.inside = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        child = top.children.stub.child;
+      in
+      excluded child == [
+        "all"
+        "nearest"
+        "direct"
+      ]
+      && (builtins.elemAt child.excludedDefaultModuleImports.stub 1).nearest
+      && (builtins.elemAt child.excludedDefaultModuleImports.stub 2).direct
+      && excluded child.children.stub.grandchild == [ "all" ]
+      &&
+        excluded top.children.group.layout.children.stub.inside == [
+          "all"
+          "nearest"
+        ]
+      && child.forChildren.excludedDefaultModuleImports == { }
+      && child.forNearestChildren.excludedDefaultModuleImports == { }
+      && child.forDirectChildren.excludedDefaultModuleImports == { };
+
+    # `extraDefaultTags` and `excludedDefaultTags` of each container are
+    # handed down as the selections are, and the manifest holds the
+    # entries in force as `defaultTags` and `excludedDefaultTags`.
+    lifecycleTagsAreHandedDownByContainer =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+          name = "probe-project";
+        };
+        classed = class: stubIntegrationWith { inherit class; };
+        tagged = file: tags: { inherit file tags; };
+        tagsIn =
+          field: manifest: builtins.concatMap (entry: entry.tags) (manifest.${field}.stub or [ ]);
+        top = composed.caisson-core.finalizeTop (
+          classed "holder" "holder" composed (lib: {
+            forChildren.extraDefaultTags.stub = [ (tagged "all.nix" [ "all" ]) ];
+            forNearestChildren.extraDefaultTags.stub = [ (tagged "near.nix" [ "nearest" ]) ];
+            forDirectChildren.excludedDefaultTags.stub = [ (tagged "direct.nix" [ "direct" ]) ];
+            children.stub.child = classed "stub" "stub" lib (lib: {
+              children.stub.grandchild = classed "stub" "stub" lib (_lib: { });
+            });
+          })
+        );
+        child = top.children.stub.child;
+      in
+      tagsIn "defaultTags" child == [
+        "all"
+        "nearest"
+      ]
+      && tagsIn "excludedDefaultTags" child == [ "direct" ]
+      && tagsIn "defaultTags" child.children.stub.grandchild == [ "all" ]
+      && tagsIn "excludedDefaultTags" child.children.stub.grandchild == [ ]
+      && child.forChildren.extraDefaultTags == { };
 
     # `unsafeCrossChildReferences.<class>` lets the configurations of
     # the class it reaches read the full evaluation of the level that
@@ -4900,7 +5260,7 @@ let
           ]
         ]
       # Where several segments would tell paths apart, the fork is the
-      # segment nearest the top: the widest scope that separates them.
+      # segment nearest the top configuration: the widest scope that separates them.
       # The segments beneath it differ too and are left out.
       &&
         core.elide [
@@ -5821,9 +6181,9 @@ let
         } == null;
 
     # `namePathOf` gives the `{ type, name }` of each manifest beneath
-    # the top down to the one asked about. A lib, a system and the top
-    # contribute no segment.
-    lifecycleNamePathOfIsTheAddressBeneathTheTop =
+    # the top configuration down to the one asked about. A lib, a
+    # system and the top configuration contribute no segment.
+    lifecycleNamePathOfIsTheAddressBeneathTheTopConfiguration =
       let
         lib = {
           type = "lib";
@@ -5916,6 +6276,23 @@ let
           "closure-lib"
           "mkModule"
         ];
+
+    # A module file that holds a wrapper gets the closure applied to the
+    # entry in its `imports`, as the same wrapper given directly does.
+    # The module that `mkModule` returns for the path imports the
+    # wrapper, which keeps its `_file`.
+    mkModuleAppliesTheClosureInsideAWrapperFile =
+      let
+        composed = core.mkLib {
+          dependencies = { };
+        };
+        module = composed.caisson-core.mkModule "nixos" ./fixtures/wrapped-module;
+        wrapper = builtins.head module.imports;
+        inner = builtins.head wrapper.imports;
+      in
+      module.key == toString ./fixtures/wrapped-module
+      && wrapper._file == ./fixtures/wrapped-module/default.nix
+      && (inner { config = { }; }).config.marker == true;
 
     lifecycleProjectsRegisterAsUnits =
       let
@@ -6238,7 +6615,7 @@ let
 
     # A pin tool hands over a source tree, `{ outPath; pin; }`, which
     # carries no manifest. Importing it gives the value of the
-    # default.nix at its root, the project's caisson top, which carries
+    # default.nix at its root, the project's top configuration, which carries
     # the manifest.
     lifecycleProjectsImportASourceTreeDependency =
       let
@@ -6396,8 +6773,9 @@ let
           };
         };
         # A pin directory inside the root's `path` is stated relative
-        # to the root without reading its `outPath`, as at a flake
-        # caisson top whose `outPath` is `self.outPath`.
+        # to the root without reading its `outPath`, as for a top
+        # configuration in a flake, whose root's `outPath` is
+        # `self.outPath`.
         atPathOnly = core.mkLib {
           inherit (read) dependencies;
           root = {
@@ -6527,7 +6905,13 @@ let
           args
           // {
             name = "probe-top";
-            root = rootAt source;
+            # The source is a store path, which a root holds as its
+            # `outPath`; a root's `path` is a path value or null.
+            root = {
+              outPath = source;
+              path = null;
+              dirty = false;
+            };
           }
         );
         computed = core.mkLib {

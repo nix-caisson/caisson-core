@@ -48,7 +48,7 @@
 #     collected in consumer-list order and applied after the entire
 #     keyed world, stacking when listed repeatedly.
 #   - Application is a classic overlay fold: `prev` is everything
-#     accumulated so far, and references through `final` see the
+#     accumulated so far, and references through `final` refer to the
 #     finished fixpoint.
 #   - An overlay's output attribute NAMES must not depend on `final`;
 #     a fixpoint whose attribute names depend on itself diverges.
@@ -183,7 +183,7 @@ let
           # held one entry, and every repeated walk is unchanged: a cut
           # off the path is of a key whose walk has ended, and that key
           # holds the same entry as the cut. The walk skips a key reached
-          # again with its entry without reading the repeated walks.
+          # again with its entry without forcing the repeated walks.
           uniform = state.changes == 0 && !state.cutDiffers;
           unchanged =
             k != null
@@ -296,7 +296,7 @@ let
   # The overlay fold, keeping each layer beside the lib: `layers` holds,
   # per entry in application order, the entry, the attrset its overlay
   # returned (`result`) and the accumulation it received (`prev`).
-  # Each is the value the fold used, so a reader of `layers` sees what
+  # Each is the value the fold used, so code that uses `layers` gets what
   # the lib was built from, and nothing is evaluated twice. Every overlay receives the finished
   # lib as `final` and the accumulation so far as `prev`, exactly as a
   # fixpoint of `extends` would give it.
@@ -333,22 +333,81 @@ let
       inherit (folded) layers;
     };
 
-  # The composition of `entries`: the lib, its layers, and `meta`, the
-  # keyed order the walk found. The keyed entries are applied first, in
-  # walk order, and the keyless entries after them, in list order.
-  #
-  # `appendKeyless more` is the composition of `entries ++ more`, where
-  # every entry of `more` has no key and imports nothing. Such an entry
-  # adds nothing to the walk: it goes at the end of the keyless entries,
-  # so it is applied after every entry of `entries`, and the keyed order
-  # stays as the walk of `entries` found it. `appendKeyless` therefore
-  # reuses that walk and only applies the overlays again. A caller that
-  # composes the same entries with different keyless entries after them
-  # walks the entries once.
+  /**
+    Composes overlay entries by key into a library. `compose` is the
+    primitive that `mkLib` and every composition in caisson are built
+    on. [Composing `lib`](../deep-dives/how-lib-is-composed.md)
+    describes how it orders and replaces entries.
+
+    An entry is `{ key ? null; imports ? [ ]; overlay; }`, with an
+    optional `origin`, the file it was built from. The keyed entries are
+    collected by a depth-first walk in which an entry's imports come
+    before the entry. The first occurrence of a key fixes its position,
+    and the last occurrence supplies its value. Two occurrences of a key
+    whose origins are both set and differ are refused. An entry with no
+    origin replaces an earlier occurrence of its key, and a later
+    occurrence replaces it. A key already on
+    the walk's path is skipped, so import cycles end. An entry without a
+    key cannot be imported. The entries without a key are applied after
+    every keyed entry, in list order. Each overlay receives the finished
+    library as `final` and what the entries before it built as `prev`.
+
+    The result has `lib`, the composed library; `layers`, the entry
+    that each step applied, with what its overlay returned (`result`) and
+    what it received (`prev`); and `meta`, with the keyed entries by key
+    (`winners`), their order (`order`), and the number of entries without
+    a key (`tailLength`). `appendKeyless more` is the composition of
+    `entries ++ more`, where every entry of `more` has no key and imports
+    nothing, and it refuses any other entry. It reuses the walk of
+    `entries` and only applies the overlays again.
+
+    # Inputs
+
+    Takes an attribute set with this attribute:
+
+    `entries` ([AttrSet]; _required_)
+
+    : The entries to compose.
+
+    # Type
+
+    ```
+    compose :: { entries :: [AttrSet]; } -> {
+      lib :: AttrSet;
+      layers :: [AttrSet];
+      meta :: AttrSet;
+      appendKeyless :: [AttrSet] -> AttrSet;
+    }
+    ```
+
+    # Examples
+
+    ```nix
+    (lib.caisson.compose {
+      entries = [
+        {
+          key = "greeting";
+          overlay = final: prev: { greeting = "hello"; };
+        }
+        {
+          overlay = final: prev: { loud = final.greeting + "!"; };
+        }
+      ];
+    }).lib
+    => {
+      greeting = "hello";
+      loud = "hello!";
+    }
+    ```
+  */
   compose =
     { entries }:
     let
-      walked = walk entries;
+      walked =
+        if builtins.isList entries then
+          walk entries
+        else
+          builtins.throw "caisson-core: compose takes `entries`, a list of entries { key ? null, imports ? [ ], overlay }, but got a ${builtins.typeOf entries}";
       keyedEntries = builtins.map (k: walked.winners.${k}) walked.order;
       composition =
         tail:
@@ -393,17 +452,53 @@ let
     "functions"
   ];
 
-  # The keyed entries of caisson-core, bound to a composition: the
-  # dependencies of the composition and the default source per
-  # ecosystem it declares. Each overlay file takes the closure
+  # Each overlay file takes the closure
   # `{ dependencies, defaultEcosystemSrc, compose, coreEntries, ... }` and
   # returns `{ imports ? [ ], overlay }`, the shape mkLibOverlay
   # produces; the closure is applied here by hand, since mkLibOverlay
   # is itself one of the things being composed.
+  /**
+    The caisson-core entries for a composition that calls
+    [`lib.caisson.compose`](lib-caisson.md#lib.caisson.compose)
+    directly, in place of `mkLib`.
+
+    `coreEntries` returns the entries by key, `caisson-core/<name>`,
+    bound to its arguments. Each entry records the file it was built
+    from as its `origin`. `mkLib` composes the same entries into every
+    library it builds.
+
+    # Inputs
+
+    Takes an attribute set with these attributes:
+
+    `dependencies` (AttrSet; default `{ }`)
+
+    : The composition's dependencies.
+
+    `defaultEcosystemSrc` (AttrSet; default `{ }`)
+
+    : The default source for each ecosystem key.
+
+    # Type
+
+    ```
+    coreEntries :: {
+      dependencies? :: AttrSet;
+      defaultEcosystemSrc? :: AttrSet;
+    } -> AttrsOf AttrSet
+    ```
+
+    # Examples
+
+    ```nix
+    (lib.caisson.compose {
+      entries = builtins.attrValues (lib.caisson.coreEntries { });
+    }).lib.caisson-core
+    ```
+  */
   coreEntries =
     {
       dependencies ? { },
-      # The default source per ecosystem the composition declares.
       defaultEcosystemSrc ? { },
     }:
     builtins.listToAttrs (

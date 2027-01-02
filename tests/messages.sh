@@ -101,15 +101,27 @@ dataDirsWith() {
 
 refuses "an eval data directory given as a number is refused, with its key and constructor" \
   "$(dataDirsWith evalDataDirs '{ ssh-keys.admins = 3; }')" \
-  "mkLib expects each entry of \`evalDataDirs\` to be a path, or a string with" \
+  "mkLib expects each entry of \`evalDataDirs\` to be a path, or a string" \
+  "with store-path context such as \`lib.caisson-core.mkEvalDataDir\` returns, but" \
   "\`ssh-keys.admins\` is an integer (3)." \
   "\`ssh-keys.admins = lib.caisson-core.mkEvalDataDir ./dir;\`."
 
 refuses "a source directory given as a string without context is refused, with its key and constructor" \
   "$(dataDirsWith sourceDirs '{ crates.app = "/src/app"; }')" \
-  "mkLib expects each entry of \`sourceDirs\` to be a path, or a string with" \
+  "mkLib expects each entry of \`sourceDirs\` to be a path, or a string" \
+  "with store-path context such as \`lib.caisson-core.mkSourceDir\` returns, but" \
   "\`crates.app\` is a string without context (\"/src/app\")." \
   "\`crates.app = lib.caisson-core.mkSourceDir ./dir;\`."
+
+refuses "an eval data directory whose name is no identifier is quoted in its key and the suggested code" \
+  "$(dataDirsWith evalDataDirs '{ ssh-keys."my app" = 3; }')" \
+  "\`ssh-keys.\"my app\"\` is an integer (3)." \
+  "\`ssh-keys.\"my app\" = lib.caisson-core.mkEvalDataDir ./dir;\`."
+
+refuses "an eval data directory from conventions given as a string without context names conventions" \
+  "((import ./.).mkLib { dependencies = { }; root = { outPath = ./.; path = ./.; }; conventions = _: { evalDataDirs = _: { keys.admins = \"notapath\"; }; }; }).caisson-core.libManifest.evalDataDirs" \
+  "mkLib expects each entry of the \`evalDataDirs\` field that \`conventions\` returns to be a path, or a string" \
+  "\`keys.admins\` is a string without context (\"notapath\")."
 
 refuses "a kind of eval data directories given as a path is refused, with its name and constructor" \
   "$(dataDirsWith evalDataDirs '{ ssh-keys = ./tests/fixtures/data-dirs/ssh-keys; }')" \
@@ -183,10 +195,38 @@ refuses "a kind of eval data directories a project contributes as a path is refu
   "\`evalDataDirs\`, and it is a path. Each kind of" \
   "\`evalDataDirs.ssh-keys.<name> = ./dir;\`."
 
+refuses "an eval data directory a project contributes as a string without context is refused, with the project, the entry, and parsable code" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { other.evalDataDirs.keys.admins = \"notapath\"; }; }).caisson-core.libManifest.evalDataDirs" \
+  "mkLib: the project \`other\` contributes the entry \`admins\` of the kind" \
+  "\`keys\` of \`evalDataDirs\`, and it is a string without context (\"notapath\"). Each entry of" \
+  "\`lib.caisson-core.mkEvalDataDir\` returns, such as" \
+  "\`evalDataDirs.keys.admins = lib.caisson-core.mkEvalDataDir ./dir;\`" \
+  "in the project \`other\`."
+
 refuses "a registry of source directories a project contributes as a string is refused, with the project and the registry" \
   "((import ./.).mkLib { dependencies = { }; projects = _: { dep.sourceDirs = \"crates\"; }; }).caisson-core.libManifest.sourceDirs" \
   "mkLib: the project \`dep\` contributes \`sourceDirs\` as" \
   "a string without context (\"crates\")."
+
+refuses "a registry of lib overlays a project contributes as an integer is refused, with the project and the registry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.libOverlays = 3; }; }).caisson-core.libManifest.libOverlays" \
+  "mkLib: the project \`a\` contributes \`libOverlays\` as" \
+  "an integer (3)."
+
+refuses "a registry of package overlays a project contributes as an integer is refused, with the project and the registry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.pkgOverlays = 3; }; }).caisson-core.libManifest.pkgOverlays" \
+  "mkLib: the project \`a\` contributes \`pkgOverlays\` as" \
+  "an integer (3)."
+
+refuses "a lib overlay a project contributes as an integer is refused, with the project and the entry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.libOverlays.x = 3; }; }).caisson-core.libManifest.libOverlays" \
+  "mkLib: the project \`a\` contributes the lib overlay \`x\`, and it is an integer (3)," \
+  "\`lib.caisson-core.mkLibOverlay\` returns."
+
+refuses "a package overlay a project contributes as an integer is refused, with the project and the entry" \
+  "((import ./.).mkLib { dependencies = { }; projects = _: { a.pkgOverlays.x = 3; }; }).caisson-core.libManifest.pkgOverlays" \
+  "mkLib: the project \`a\` contributes the package overlay \`x\`, and it is an integer (3)," \
+  "\`lib.caisson-core.mkPkgOverlay\` returns."
 
 notDir="is a symlink that does not point to a directory."
 classes="Each entry of the directory is the directory of a class, or a symlink to one, which holds the modules of the class, each a directory that holds a default.nix, or a symlink to such a directory."
@@ -293,6 +333,10 @@ refuses "systems that are not a list name what they are" \
   "((import ./.).mkLib { dependencies = { }; systems = \"x86_64-linux\"; }).caisson-core.libManifest" \
   "\`[ \"x86_64-linux\" ]\`), but got a string."
 
+refuses "systems given as an integer are called an int" \
+  "((import ./.).mkLib { dependencies = { }; systems = 3; }).caisson-core.libManifest" \
+  "\`[ \"x86_64-linux\" ]\`), but got an int."
+
 conventionsWith() {
   printf '((import ./.).mkLib ({ dependencies = { }; conventions = (import ./.).defaultDirs; } // %s)).caisson-core.libManifest' "$1"
 }
@@ -310,8 +354,13 @@ refuses "conventions with a root whose path is null names root and the root read
 refuses "conventions that is not a function names what was found" \
   "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = { }; }')" \
   "mkLib expects \`conventions\` to be a function of the root's path" \
-  "but got a" \
-  "set."
+  "but got" \
+  "a set."
+
+refuses "conventions given as an integer are called an int" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = 3; }')" \
+  "mkLib expects \`conventions\` to be a function of the root's path" \
+  "an int."
 
 refuses "conventions that returns something other than an attribute set names what it returned" \
   "$(conventionsWith '{ root = { outPath = ./.; path = ./.; }; conventions = _: [ ]; }')" \
@@ -329,8 +378,8 @@ for argument in modules configs libOverlays pkgOverlays pkgSets evalDataDirs sou
   refuses "the $argument field of conventions, not a function, names conventions and the field" \
     "$(registryWith "conventions = path: { $argument = path + \"/$argument\"; };")" \
     "mkLib expects the \`$argument\` field that \`conventions\` returns to be a function" \
-    "but got a" \
-    "path."
+    "but got" \
+    "a path."
 
   refuses "the $argument argument, not a function, names the argument" \
     "$(registryWith "$argument = ./$argument;")" \
@@ -352,16 +401,91 @@ refuses "a kind of sourceDirs from conventions that is not an attribute set name
 refuses "a pkgSets field of conventions that returns something other than an attribute set names conventions" \
   "$(registryWith 'conventions = _: { pkgSets = _: [ ]; };').pkgSets" \
   "mkLib expects the \`pkgSets\` field that \`conventions\` returns to return an attribute set of package" \
-  "returned a" \
-  "list."
+  "but it returned" \
+  "a list."
+
+refuses "a defaultEcosystemSrc that returns an int is refused in the defaultEcosystemSrc field of the library manifest" \
+  "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrc" \
+  "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
+  "but it returned" \
+  "an int."
+
+refuses "a defaultEcosystemSrc that returns an int is refused in the defaultEcosystemSrcNames field of the library manifest" \
+  "$(registryWith 'defaultEcosystemSrc = _: 3;').defaultEcosystemSrcNames" \
+  "mkLib expects \`defaultEcosystemSrc\` to return an attribute set of" \
+  "but it returned" \
+  "an int."
 
 # A root whose `outPath` is null: the refusal names `outPath` and
-# what it found where the out path is read, such as to state a pin
-# directory outside the root's `path` relative to the root.
-refuses "a root whose outPath is null is refused where the out path is read" \
+# what it found when the pin of a dependency is evaluated, such as to
+# state a pin directory outside the root's `path` relative to the root.
+refuses "a root whose outPath is null is refused in the pin of a dependency" \
   "((import ./.).mkLib { dependencies.probe = { outPath = ./tests/fixtures/pins-plain-dir; pin = { system = \"flake\"; files.refs = \"flake.nix\"; dir = ./tests/fixtures/pins-plain-dir; }; }; root = { outPath = null; path = ./lib; }; }).caisson-core.libManifest.dependencies.probe.pin" \
   "mkLib expects the \`outPath\` of \`root\` to be the location of the tree" \
   "being built, a path or a string, but got null."
+
+refuses "a root without outPath says when root is null" \
+  "((import ./.).mkLib { dependencies = { }; root = { path = ./.; }; }).caisson-core.libManifest.root" \
+  "mkLib expects \`root\` to be the identity of the tree being built, an" \
+  "or null for a library that no" \
+  "project tree is built from, such as one composed inside a test or a" \
+  "check, but got" \
+  "a set without outPath."
+
+# finalizeTop and finalizeChild on a function that returns no
+# manifest: the refusal opens with the declaration it names.
+refuses "finalizeTop on a configuration that returns no manifest names the top configuration" \
+  "((import ./.).mkLib { dependencies = { }; name = \"p\"; }).caisson-core.finalizeTop ({ name, parent }: 42)" \
+  "error: The top configuration did not return a manifest, or manifests by system."
+
+refuses "finalizeChild on a configuration that returns no manifest names the configuration" \
+  "lib.caisson-core.finalizeChild { name = \"x\"; parent = lib.caisson-core.libManifest; } ({ name, parent }: 42)" \
+  "error: The configuration \`x\` did not return a manifest, or manifests by system."
+
+refuses "a package config that returns no manifest names the package config" \
+  "((import ./.).mkLib { dependencies = { }; pkgSets = _: { default = { name, parent }: 42; }; }).caisson-core.libManifest.pkgSets.default" \
+  "error: The package config \`pkgSets.default\` did not return a manifest, or manifests by system."
+
+refuses "a deferred configuration that returns no manifest names the configuration" \
+  "(lib.caisson-core.deferChild { name = \"x\"; parent = lib.caisson-core.libManifest; } (lib.caisson-core.mkDeferredConfiguration { type = \"stub\"; configuration = { name, parent, args }: 42; })).finalize { args = { }; argsSource = _: \"test\"; }" \
+  "error: The configuration \`x\`, a deferred configuration, did not return a manifest."
+
+refuses "a root whose path is an integer is refused in the modules registry" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = 5; }; }').modules" \
+  "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
+  "or null, but got an int."
+
+refuses "a root whose path is a string is refused in the modules registry" \
+  "$(conventionsWith '{ root = { outPath = ./.; path = "tests"; }; }').modules" \
+  "mkLib expects the \`path\` of \`root\` to be the location of the tree" \
+  "or null, but got a string."
+
+# An overlay entry function that returns something other than an
+# `{ imports ? [ ], overlay }` attrset: the lib and package overlay
+# constructors refuse it alike, and say what it returned.
+overlayEntry() {
+  printf '((import ./.).mkLib { dependencies = { }; %s = lib: lib.caisson-core.mk%s ./tests/fixtures/%s; }).caisson-core.libManifest.%s.bad' "$1" "${1^}" "$2" "$1"
+}
+
+refuses "a lib overlay whose overlay is not a function is refused where it is built" \
+  "$(overlayEntry libOverlays overlay-entry-overlay-int)" \
+  "In lib overlay imported from" \
+  "Got an attribute set whose \`overlay\` is an int, not a \`final: prev:\` function."
+
+refuses "a package overlay whose overlay is not a function says what it is" \
+  "$(overlayEntry pkgOverlays overlay-entry-overlay-int)" \
+  "In package overlay imported from" \
+  "Got an attribute set whose \`overlay\` is an int, not a \`final: prev:\` function."
+
+refuses "a lib overlay with no overlay says the attribute set has none" \
+  "$(overlayEntry libOverlays overlay-entry-no-overlay)" \
+  "In lib overlay imported from" \
+  "Got an attribute set with no \`overlay\`."
+
+refuses "a package overlay with no overlay says the attribute set has none" \
+  "$(overlayEntry pkgOverlays overlay-entry-no-overlay)" \
+  "In package overlay imported from" \
+  "Got an attribute set with no \`overlay\`."
 
 refuses "a lib overlay selection that holds an element that is not an entry names it" \
   "((import ./.).mkLib { dependencies = { }; libOverlayImports = _: [ null ]; }).caisson-core.libManifest" \
@@ -373,29 +497,29 @@ refuses "an extra lib overlay selection that holds an element that is not an ent
   "mkLib expects \`extraLibOverlayImports\` to return a list of registered" \
   "but it returned elements that are not entries: index 0 has type int."
 
-# An overlay entry that throws when it is read: the error names the
+# An overlay entry that throws when it is forced: the error names the
 # entry and the project that exports or registers it.
 throwingOverlays='{ wip = throw "work in progress"; }'
 withThrowingOverlays="(import ./.).mkLib { dependencies = { }; name = \"here\"; projects = _: { dep = { libOverlays = $throwingOverlays; pkgOverlays = $throwingOverlays; }; }; libOverlays = _: $throwingOverlays; pkgOverlays = _: $throwingOverlays; }"
 
-refuses "a lib overlay of a project that throws when it is read names the entry and the project" \
+refuses "a lib overlay of a project that throws when it is forced names the entry and the project" \
   "($withThrowingOverlays).caisson-core.libManifest.libOverlays.\"dep/wip\"" \
-  "while reading the lib overlay \`dep/wip\`, which the project \`dep\` exports" \
+  "while evaluating the lib overlay \`dep/wip\`, which the project \`dep\` exports" \
   "work in progress"
 
-refuses "a package overlay of a project that throws when it is read names the entry and the project" \
+refuses "a package overlay of a project that throws when it is forced names the entry and the project" \
   "($withThrowingOverlays).caisson-core.libManifest.pkgOverlays.\"dep/wip\"" \
-  "while reading the package overlay \`dep/wip\`, which the project \`dep\` exports" \
+  "while evaluating the package overlay \`dep/wip\`, which the project \`dep\` exports" \
   "work in progress"
 
-refuses "a local lib overlay that throws when it is read names the entry and the project" \
+refuses "a local lib overlay that throws when it is forced names the entry and the project" \
   "($withThrowingOverlays).caisson-core.libManifest.libOverlays.wip" \
-  "while reading the lib overlay \`wip\`, which the project \`here\` registers" \
+  "while evaluating the lib overlay \`wip\`, which the project \`here\` registers" \
   "work in progress"
 
-refuses "a local package overlay that throws when it is read names the entry and the project" \
+refuses "a local package overlay that throws when it is forced names the entry and the project" \
   "($withThrowingOverlays).caisson-core.libManifest.pkgOverlays.wip" \
-  "while reading the package overlay \`wip\`, which the project \`here\` registers" \
+  "while evaluating the package overlay \`wip\`, which the project \`here\` registers" \
   "work in progress"
 
 # A registered module that is a plain attribute set, without the
@@ -416,6 +540,19 @@ refuses "mkModule of a wrapper with two entries in imports says a wrapper has a 
   "In module for the registry key \`structural\`." \
   "but got a set. An attribute set is" \
   "$wrapperRule"
+
+# A leaf of `argsNeeded` that `mkArg` did not make: the error names its
+# path, and it does not start with `caisson-deferred: needs`, which
+# tools take as a missing arg.
+refuses "a leaf of argsNeeded that is not an arg is refused with its path, even when the arg is given" \
+  "let core = lib.caisson-core; entry = core.deferChild { name = \"d\"; parent = core.libManifest; } (core.mkDeferredConfiguration { type = \"probe\"; configuration = { name, parent, args }: { _type = \"caisson-manifest\"; argsNeeded.api.token = \"the API token\"; seen = args; }; }); in (entry.finalize { args.api.token = \"given\"; argsSource = _: \"probe\"; }).seen.api.token" \
+  "error: caisson-deferred: \`argsNeeded\` holds a string at api.token, where a leaf is an arg that \`mkArg\` makes."
+
+# `entries` that is not a list: the refusal names `compose` and
+# `entries`, as the refusals of an entry and of its `imports` do.
+refuses "compose of entries that are not a list names compose and entries" \
+  "(lib.caisson-core.compose { entries = { }; }).lib" \
+  "error: caisson-core: compose takes \`entries\`, a list of entries { key ? null, imports ? [ ], overlay }, but got a set"
 
 if [ "$failures" -ne 0 ]; then
   printf '%d case(s) failed\n' "$failures"
